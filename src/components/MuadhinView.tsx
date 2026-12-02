@@ -53,6 +53,7 @@ import {
   getNotificationPermissionState,
   requestNotificationPermission,
   showMobilePrayerNotification,
+  syncNotificationPermissionState,
   type NotificationPermissionState,
 } from "../utils/prayerNotifications";
 
@@ -95,6 +96,7 @@ interface MuadhinViewProps {
   onOpenSurah: (surahNumber: number, ayahNumber?: number, pageNumber?: number) => void;
   onNavigate: (section: AppSection) => void;
   onOpenMosqueFinder: () => void;
+  onRefreshNativeNotifications?: () => void;
 }
 
 const ORDERED_PRAYERS: PrayerKey[] = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
@@ -138,6 +140,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   onOpenSurah,
   onNavigate,
   onOpenMosqueFinder,
+  onRefreshNativeNotifications,
 }) => {
   const { lang, t } = useLanguage();
   const [adhanPlaying, setAdhanPlaying] = useState(false);
@@ -147,6 +150,10 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   const [testingReminder, setTestingReminder] = useState(false);
   const [testingSalawat, setTestingSalawat] = useState(false);
   const [showPrayerSettings, setShowPrayerSettings] = useState(false);
+
+  useEffect(() => {
+    void syncNotificationPermissionState().then(setNotifPerm);
+  }, []);
 
   // City / Neighborhood live search state
   const [placeQuery, setPlaceQuery] = useState("");
@@ -317,6 +324,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
     const next = await requestNotificationPermission();
     setNotifPerm(next);
     if (next === "granted") {
+      onRefreshNativeNotifications?.();
       await showMobilePrayerNotification(
         t("تم تفعيل إشعارات مؤذن ومصحف المفسر الذكي", "Muadhin & Mushaf Al-Mufassir Notifications Enabled"),
         t(

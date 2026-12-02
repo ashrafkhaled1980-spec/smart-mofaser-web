@@ -44,7 +44,11 @@ import {
   type AutoLocationResult,
   type PlaceSearchResult,
 } from "./utils/autoLocation";
-import { showMobilePrayerNotification } from "./utils/prayerNotifications";
+import {
+  isNativeMobileApp,
+  scheduleNativePrayerNotifications,
+  showMobilePrayerNotification,
+} from "./utils/prayerNotifications";
 
 function AppContent() {
   const { lang, t } = useLanguage();
@@ -770,6 +774,51 @@ function AppContent() {
     ? `${selectedCity.nameEn}, ${selectedCity.countryEn}`
     : `${selectedCity.nameAr}، ${selectedCity.countryAr}`;
 
+  const syncNativeSchedule = useCallback(
+    (requestPermissionIfNeeded = false) => {
+      if (!isNativeMobileApp()) return;
+      void scheduleNativePrayerNotifications({
+        latitude: activeCoords.latitude,
+        longitude: activeCoords.longitude,
+        locationLabel,
+        methodId,
+        madhabId,
+        prayerAlerts,
+        prayerReminderAlerts,
+        reminderOffsetMin,
+        muezzinId,
+        salawatEnabled,
+        salawatIntervalHours,
+        lang,
+        daysAhead: 7,
+        requestPermissionIfNeeded,
+      });
+    },
+    [
+      activeCoords.latitude,
+      activeCoords.longitude,
+      locationLabel,
+      methodId,
+      madhabId,
+      prayerAlerts,
+      prayerReminderAlerts,
+      reminderOffsetMin,
+      muezzinId,
+      salawatEnabled,
+      salawatIntervalHours,
+      lang,
+    ]
+  );
+
+  // In Capacitor native Android, keep background AlarmManager/LocalNotifications synced for upcoming days
+  useEffect(() => {
+    if (!isNativeMobileApp()) return;
+    const timer = window.setTimeout(() => {
+      syncNativeSchedule(true);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [syncNativeSchedule]);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FBF9F5] text-[#1C1917] dark:bg-[#0D1110] dark:text-[#F2EFE9] transition-colors duration-200">
       <TopNav
@@ -930,6 +979,7 @@ function AppContent() {
             onOpenSurah={handleOpenSurah}
             onNavigate={setActiveSection}
             onOpenMosqueFinder={() => setMosqueFinderOpen(true)}
+            onRefreshNativeNotifications={() => syncNativeSchedule(true)}
           />
         )}
 
