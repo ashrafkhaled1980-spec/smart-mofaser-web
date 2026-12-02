@@ -1,0 +1,1031 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MosqueFinderModal } from "./components/MosqueFinderModal";
+import { MuadhinView } from "./components/MuadhinView";
+import { MushafView } from "./components/MushafView";
+import { QiblaAdhkarView } from "./components/QiblaAdhkarView";
+import { ScholarChatView } from "./components/ScholarChatView";
+import { TopNav } from "./components/TopNav";
+import { VerseArtStudioView } from "./components/VerseArtStudioView";
+import { CITIES } from "./data/citiesAndAdhkar";
+import { SURAH_START_PAGES } from "./data/surahs";
+import type {
+  AppSection,
+  BookmarkEntry,
+  CalculationMethodId,
+  CityOption,
+  CustomLocation,
+  MadhabId,
+  PrayerKey,
+} from "./types/islamic";
+import {
+  SALAWAT_PHRASE_AR,
+  getReminderPhraseForPrayer,
+  initAudioUnlock,
+  playPrePrayerReminderVoice,
+  playRealAdhan,
+  playSalawatReminderVoice,
+  stopActiveAudio,
+  subscribeAdhanPlayback,
+} from "./utils/audioEngine";
+import { LanguageProvider, useLanguage } from "./utils/i18n";
+import {
+  PRAYER_LABELS_AR,
+  PRAYER_LABELS_EN,
+  computePrayerSchedule,
+} from "./utils/prayerCalculator";
+import {
+  detectAutoLocation,
+  formatLocationLabel,
+  getLocationAccuracyScore,
+  inferCalculationMethodFromCountry,
+  isPlaceholderCity,
+  reverseGeocodeCity,
+  shouldReplaceCachedLocation,
+  type AutoLocationResult,
+  type PlaceSearchResult,
+} from "./utils/autoLocation";
+import { showMobilePrayerNotification } from "./utils/prayerNotifications";
+
+function AppContent() {
+  const { lang, t } = useLanguage();
+  const [activeSection, setActiveSection] = useState<AppSection>("muadhin");
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  // Theme
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    return localStorage.getItem("noor_theme") === "dark";
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", isDark);
+    localStorage.setItem("noor_theme", isDark ? "dark" : "light");
+  }, [isDark]);
+
+  // Location & Prayer Calculation Settings
+  const [selectedCity, setSelectedCity] = useState<CityOption>(() => {
+    const savedId = localStorage.getItem("noor_city_id");
+    return CITIES.find((c) => c.id === savedId) ?? CITIES[0];
+  });
+  const [customCoords, setCustomCoords] = useState<CustomLocation | null>(() => {
+    try {
+      const raw = localStorage.getItem("noor_gps_coords");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CustomLocation>;
+        if (
+          typeof parsed.latitude === "number" &&
+          typeof parsed.longitude === "number" &&
+          Number.isFinite(parsed.latitude) &&
+          Number.isFinite(parsed.longitude)
+        ) {
+          const initLang = localStorage.getItem("noor_lang") === "en" ? "en" : "ar";
+          const city = parsed.city?.trim();
+          const country = parsed.country?.trim();
+          const label = formatLocationLabel(
+            parsed.latitude,
+            parsed.longitude,
+            initLang,
+            city,
+            country,
+            parsed.countryCode
+          );
+          return {
+            latitude: parsed.latitude,
+            longitude: parsed.longitude,
+            label,
+            city,
+            country,
+            countryCode: parsed.countryCode,
+            cityLang: parsed.cityLang,
+            source: parsed.source,
+            accuracyScore: parsed.accuracyScore,
+            accuracyMeters: parsed.accuracyMeters,
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
+  const [methodId, setMethodId] = useState<CalculationMethodId>(() => {
+    const saved = localStorage.getItem("noor_method_id") as CalculationMethodId | null;
+    return saved ?? CITIES[0].methodId;
+  });
+  const [madhabId, setMadhabId] = useState<MadhabId>(() => {
+    const saved = localStorage.getItem("noor_madhab_id") as MadhabId | null;
+    return saved ?? "Shafi";
+  });
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const [gpsBlockedOnManualDetect, setGpsBlockedOnManualDetect] = useState(false);
+
+  const [prayerAlerts, setPrayerAlerts] = useState<Record<PrayerKey, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem("noor_prayer_alerts");
+      if (raw) return JSON.parse(raw) as Record<PrayerKey, boolean>;
+    } catch {
+      // ignore
+    }
+    return {
+      fajr: true,
+      sunrise: false,
+      dhuhr: true,
+      asr: true,
+      maghrib: true,
+      isha: true,
+    };
+  });
+
+  const [prayerReminderAlerts, setPrayerReminderAlerts] = useState<Record<PrayerKey, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem("noor_reminder_alerts");
+      if (raw) return JSON.parse(raw) as Record<PrayerKey, boolean>;
+    } catch {
+      // ignore
+    }
+    return {
+      fajr: true,
+      sunrise: false,
+      dhuhr: true,
+      asr: true,
+      maghrib: true,
+      isha: true,
+    };
+  });
+
+  // Prayer Advance Reminder & Adhan Customization state
+  const [reminderOffsetMin, setReminderOffsetMin] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("noor_reminder_offset_min"));
+    return Number.isFinite(saved) ? saved : 10; // default 10 minutes before
+  });
+  const [muezzinId, setMuezzinId] = useState<"makkah" | "madinah" | "egypt">(() => {
+    const saved = localStorage.getItem("noor_muezzin_id");
+    return saved === "madinah" || saved === "egypt" || saved === "makkah" ? saved : "makkah";
+  });
+  const [adhanMode, setAdhanMode] = useState<"full" | "takbir_only">(() => {
+    const saved = localStorage.getItem("noor_adhan_mode");
+    return saved === "takbir_only" ? "takbir_only" : "full";
+  });
+
+  // Periodic Salawat Reminder ("اللهم صل وسلم على سيدنا محمد") every 1..12 hours
+  const [salawatEnabled, setSalawatEnabled] = useState<boolean>(
+    () => localStorage.getItem("noor_salawat_enabled") === "1"
+  );
+  const [salawatIntervalHours, setSalawatIntervalHours] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("noor_salawat_hours"));
+    return Number.isInteger(saved) && saved >= 1 && saved <= 12 ? saved : 1;
+  });
+  const salawatLastTriggerRef = useRef<number>((() => {
+    const saved = Number(localStorage.getItem("noor_salawat_last_ts"));
+    return Number.isFinite(saved) && saved > 0 ? saved : Date.now();
+  })());
+
+  // Mushaf & Khatma state
+  const [selectedSurahNumber, setSelectedSurahNumber] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("noor_last_surah"));
+    return saved >= 1 && saved <= 114 ? saved : 1;
+  });
+  const [selectedAyahNumber, setSelectedAyahNumber] = useState<number>(1);
+  const [mushafPage, setMushafPage] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("noor_last_page"));
+    return saved >= 1 && saved <= 604 ? saved : 1;
+  });
+  const [lastRead, setLastRead] = useState<{ surahNumber: number; ayahNumber: number }>(() => {
+    try {
+      const raw = localStorage.getItem("noor_last_read");
+      if (raw) return JSON.parse(raw) as { surahNumber: number; ayahNumber: number };
+    } catch {
+      // ignore
+    }
+    return { surahNumber: 1, ayahNumber: 1 };
+  });
+
+  const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem("noor_bookmarks");
+      return raw ? (JSON.parse(raw) as BookmarkEntry[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [completedJuz, setCompletedJuz] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem("noor_completed_juz");
+      return raw ? (JSON.parse(raw) as number[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Cross-view contexts for Gemini Scholar & Art Studio
+  const [scholarContextVerse, setScholarContextVerse] = useState<string | null>(null);
+  const [artInspiration, setArtInspiration] = useState<{
+    ayahText: string;
+    surahName: string;
+    ayahNum: number;
+  } | null>(null);
+
+  // Live Adhan minute trigger banner & audio state
+  const [activeAdhanBanner, setActiveAdhanBanner] = useState<{
+    message: string;
+    isReminder: boolean;
+    isSalawat?: boolean;
+    blocked: boolean;
+    prayerKey?: PrayerKey;
+  } | null>(null);
+  const [isAdhanPlaying, setIsAdhanPlaying] = useState(false);
+  const triggeredKeysRef = useRef<Set<string>>(new Set());
+
+  // Mosque Finder Modal (Leaflet + OpenStreetMap + Overpass API)
+  const [mosqueFinderOpen, setMosqueFinderOpen] = useState(false);
+
+  // Unlock HTMLAudioElement & AudioContext on first user interaction + sync playback state
+  useEffect(() => {
+    const cleanupUnlock = initAudioUnlock();
+    const unsubPlayback = subscribeAdhanPlayback((playing) => {
+      setIsAdhanPlaying(playing);
+      if (playing) {
+        setActiveAdhanBanner((prev) => (prev ? { ...prev, blocked: false } : prev));
+      }
+    });
+    return () => {
+      cleanupUnlock();
+      unsubPlayback();
+    };
+  }, []);
+
+  // Clock tick every second + immediate refresh when returning to tab / unlocking screen
+  useEffect(() => {
+    const syncNow = () => setNow(new Date());
+    const timer = window.setInterval(syncNow, 1000);
+    const onVisChange = () => {
+      if (document.visibilityState === "visible") {
+        syncNow();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+    window.addEventListener("focus", syncNow);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisChange);
+      window.removeEventListener("focus", syncNow);
+    };
+  }, []);
+
+  const activeCoords = customCoords ?? {
+    latitude: selectedCity.latitude,
+    longitude: selectedCity.longitude,
+  };
+
+  const schedule = useMemo(
+    () =>
+      computePrayerSchedule(
+        activeCoords.latitude,
+        activeCoords.longitude,
+        methodId,
+        madhabId,
+        now
+      ),
+    [activeCoords.latitude, activeCoords.longitude, methodId, madhabId, now]
+  );
+
+  // Check if current time falls within the 2-minute trigger window for exact prayer or advance reminder
+  useEffect(() => {
+    const fardKeys: PrayerKey[] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
+    const reminderKeys: PrayerKey[] = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
+    const nowMs = now.getTime();
+    const dayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+    const TRIGGER_WINDOW_MS = 120_000;
+
+    const prayerNames = lang === "en" ? PRAYER_LABELS_EN : PRAYER_LABELS_AR;
+
+    // 1. Exact Prayer Time Adhan + Mobile Notification
+    for (const k of fardKeys) {
+      if (!prayerAlerts[k]) continue;
+      const tTime = schedule[k];
+      const targetHhmm = `${tTime.getHours()}:${tTime.getMinutes()}`;
+      const exactTriggerId = `${dayKey}-${k}-${targetHhmm}`;
+      const diffMs = nowMs - tTime.getTime();
+
+      if (diffMs >= 0 && diffMs < TRIGGER_WINDOW_MS && !triggeredKeysRef.current.has(exactTriggerId)) {
+        triggeredKeysRef.current.add(exactTriggerId);
+        const prayerName = prayerNames[k];
+        setActiveAdhanBanner({
+          message: t(`حان الآن موعد أذان ${prayerName}`, `It is now time for ${prayerName} Adhan`),
+          isReminder: false,
+          blocked: false,
+          prayerKey: k,
+        });
+        void showMobilePrayerNotification(
+          t(`حان الآن موعد أذان ${prayerName}`, `Time for ${prayerName} Prayer`),
+          t("حيّ على الصلاة — تقبّل الله طاعتكم", "Come to prayer — May Allah accept your deeds"),
+          `adhan-${dayKey}-${k}`
+        );
+        playRealAdhan({
+          muezzinId,
+          mode: adhanMode,
+          onBlocked: () => {
+            setActiveAdhanBanner({
+              message: t(
+                `حان الآن موعد أذان ${prayerName} — اضغط لتشغيل الصوت`,
+                `${prayerName} Adhan — Tap to play audio`
+              ),
+              isReminder: false,
+              blocked: true,
+              prayerKey: k,
+            });
+          },
+        });
+      }
+    }
+
+    // 2. Per-Prayer Advance Reminder Time (Notification + Chime + Spoken Announcement)
+    if (reminderOffsetMin > 0) {
+      for (const k of reminderKeys) {
+        if (!prayerReminderAlerts[k]) continue;
+        const tTime = schedule[k];
+        const reminderTime = new Date(tTime.getTime() - reminderOffsetMin * 60000);
+        const remHhmm = `${reminderTime.getHours()}:${reminderTime.getMinutes()}`;
+        const remTriggerId = `${dayKey}-${k}-rem-${remHhmm}`;
+        const remDiffMs = nowMs - reminderTime.getTime();
+
+        if (
+          remDiffMs >= 0 &&
+          remDiffMs < TRIGGER_WINDOW_MS &&
+          !triggeredKeysRef.current.has(remTriggerId)
+        ) {
+          triggeredKeysRef.current.add(remTriggerId);
+          const phraseAr = getReminderPhraseForPrayer(k);
+          const prayerEn = PRAYER_LABELS_EN[k];
+          const phrase =
+            lang === "en"
+              ? k === "sunrise"
+                ? "Sunrise is approaching"
+                : `${prayerEn} prayer is approaching`
+              : phraseAr;
+          const detail =
+            lang === "en"
+              ? k === "sunrise"
+                ? `${reminderOffsetMin} minutes remaining until Sunrise`
+                : `${reminderOffsetMin} minutes remaining until ${prayerEn} Adhan`
+              : k === "sunrise"
+              ? `يتبقى ${reminderOffsetMin} دقيقة على وقت الشروق`
+              : `يتبقى ${reminderOffsetMin} دقيقة على موعد الأذان`;
+
+          setActiveAdhanBanner({
+            message: t(
+              `تنبيه استباقي: ${phraseAr} (خلال ${reminderOffsetMin} دقيقة)`,
+              `Advance Reminder: ${phrase} (in ${reminderOffsetMin} min)`
+            ),
+            isReminder: true,
+            blocked: false,
+            prayerKey: k,
+          });
+
+          void showMobilePrayerNotification(phrase, detail, `reminder-${dayKey}-${k}`);
+          void playPrePrayerReminderVoice(k, {
+            onBlocked: () => {
+              setActiveAdhanBanner({
+                message: t(
+                  `${phraseAr} — اضغط لتشغيل التنبيه الصوتي`,
+                  `${phrase} — Tap to play voice alert`
+                ),
+                isReminder: true,
+                blocked: true,
+                prayerKey: k,
+              });
+            },
+          });
+        }
+      }
+    }
+
+    // 3. Periodic Salawat Reminder ("اللهم صل وسلم على سيدنا محمد") every 1..12 hours
+    if (salawatEnabled) {
+      const intervalMs = Math.max(1, Math.min(12, salawatIntervalHours)) * 3600_000;
+      if (nowMs - salawatLastTriggerRef.current >= intervalMs) {
+        salawatLastTriggerRef.current = nowMs;
+        try {
+          localStorage.setItem("noor_salawat_last_ts", String(nowMs));
+        } catch {
+          // ignore
+        }
+        setActiveAdhanBanner({
+          message: t(
+            SALAWAT_PHRASE_AR,
+            "O Allah, send peace and blessings upon our Prophet Muhammad"
+          ),
+          isReminder: true,
+          isSalawat: true,
+          blocked: false,
+        });
+        void showMobilePrayerNotification(
+          t(SALAWAT_PHRASE_AR, "Salawat Reminder"),
+          t(
+            "تذكير بالصلاة على النبي ﷺ",
+            "O Allah, send peace and blessings upon our Prophet Muhammad ﷺ"
+          ),
+          `salawat-${Math.floor(nowMs / 60000)}`
+        );
+        void playSalawatReminderVoice({
+          onBlocked: () => {
+            setActiveAdhanBanner({
+              message: t(
+                `${SALAWAT_PHRASE_AR} — اضغط لتشغيل التنبيه الصوتي`,
+                "Salawat Reminder — Tap to play voice alert"
+              ),
+              isReminder: true,
+              isSalawat: true,
+              blocked: true,
+            });
+          },
+        });
+      }
+    }
+  }, [
+    now,
+    schedule,
+    prayerAlerts,
+    prayerReminderAlerts,
+    reminderOffsetMin,
+    muezzinId,
+    adhanMode,
+    salawatEnabled,
+    salawatIntervalHours,
+    lang,
+    t,
+  ]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_salawat_enabled", salawatEnabled ? "1" : "0");
+  }, [salawatEnabled]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_salawat_hours", String(salawatIntervalHours));
+  }, [salawatIntervalHours]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_reminder_offset_min", String(reminderOffsetMin));
+  }, [reminderOffsetMin]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_muezzin_id", muezzinId);
+  }, [muezzinId]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_adhan_mode", adhanMode);
+  }, [adhanMode]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_city_id", selectedCity.id);
+  }, [selectedCity]);
+
+  useEffect(() => {
+    if (customCoords) {
+      localStorage.setItem(
+        "noor_gps_coords",
+        JSON.stringify({
+          latitude: customCoords.latitude,
+          longitude: customCoords.longitude,
+          city: customCoords.city,
+          country: customCoords.country,
+          countryCode: customCoords.countryCode,
+          cityLang: customCoords.cityLang,
+          source: customCoords.source,
+          accuracyScore: customCoords.accuracyScore,
+          accuracyMeters: customCoords.accuracyMeters,
+          updatedAt: Date.now(),
+        })
+      );
+    } else {
+      localStorage.removeItem("noor_gps_coords");
+    }
+  }, [customCoords]);
+
+  const applyDetectedLocation = useCallback(
+    (detected: AutoLocationResult, forceReplace = false) => {
+      let replaced = false;
+      setCustomCoords((prev) => {
+        if (!forceReplace && !shouldReplaceCachedLocation(prev, detected)) {
+          return prev;
+        }
+        replaced = true;
+        return {
+          latitude: detected.latitude,
+          longitude: detected.longitude,
+          label: detected.label,
+          city: detected.city,
+          country: detected.country,
+          countryCode: detected.countryCode,
+          cityLang: lang,
+          source: detected.source,
+          accuracyScore: detected.accuracyScore,
+          accuracyMeters: detected.accuracyMeters,
+        };
+      });
+      if ((replaced || forceReplace) && localStorage.getItem("noor_method_manual") !== "1") {
+        const inferred = inferCalculationMethodFromCountry(detected.countryCode);
+        if (inferred) setMethodId(inferred);
+      }
+    },
+    [lang]
+  );
+
+  // Automatically determine geolocation silently on startup with ZERO browser permission prompts,
+  // upgrading cached coordinates immediately whenever a higher-accuracy provider becomes available.
+  useEffect(() => {
+    if (localStorage.getItem("noor_city_manual") === "1") {
+      return;
+    }
+
+    let savedCoords: (Partial<CustomLocation> & { updatedAt?: number }) | null = null;
+    try {
+      const raw = localStorage.getItem("noor_gps_coords");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CustomLocation> & { updatedAt?: number };
+        if (
+          typeof parsed.latitude === "number" &&
+          typeof parsed.longitude === "number" &&
+          Number.isFinite(parsed.latitude) &&
+          Number.isFinite(parsed.longitude)
+        ) {
+          savedCoords = parsed;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    let cancelled = false;
+
+    if (savedCoords && typeof savedCoords.latitude === "number" && typeof savedCoords.longitude === "number") {
+      // Re-resolve city name via Geoapify / OpenStreetMap if missing, generic/coordinate-like, or stale language
+      if (
+        isPlaceholderCity(savedCoords.city) ||
+        isPlaceholderCity(savedCoords.label) ||
+        savedCoords.cityLang !== lang
+      ) {
+        void reverseGeocodeCity(savedCoords.latitude, savedCoords.longitude, lang).then((resolved) => {
+          if (cancelled || !resolved) return;
+          setCustomCoords((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  city: resolved.city,
+                  country: resolved.country,
+                  countryCode: resolved.countryCode ?? prev.countryCode,
+                  cityLang: lang,
+                  label: resolved.label,
+                }
+              : prev
+          );
+        });
+      }
+
+      if (savedCoords.source === "manual-search") {
+        return () => {
+          cancelled = true;
+        };
+      }
+    }
+
+    void detectAutoLocation(lang, {
+      onHigherAccuracy: (better) => {
+        if (cancelled) return;
+        applyDetectedLocation(better);
+      },
+    }).then((detected) => {
+      if (cancelled || !detected) return;
+      applyDetectedLocation(detected);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [lang, applyDetectedLocation]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_method_id", methodId);
+  }, [methodId]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_madhab_id", madhabId);
+  }, [madhabId]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_prayer_alerts", JSON.stringify(prayerAlerts));
+  }, [prayerAlerts]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_reminder_alerts", JSON.stringify(prayerReminderAlerts));
+  }, [prayerReminderAlerts]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_last_read", JSON.stringify(lastRead));
+    localStorage.setItem("noor_last_surah", String(lastRead.surahNumber));
+  }, [lastRead]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_bookmarks", JSON.stringify(bookmarks));
+  }, [bookmarks]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_completed_juz", JSON.stringify(completedJuz));
+  }, [completedJuz]);
+
+  const handleRequestGeolocation = async () => {
+    localStorage.removeItem("noor_city_manual");
+    localStorage.removeItem("noor_hide_quick_city_hint");
+    setGeoLoading(true);
+    setGeoError(null);
+    const detected = await detectAutoLocation(lang, {
+      allowPrompt: true,
+      onHigherAccuracy: (better) => {
+        applyDetectedLocation(better);
+        if (better.source === "gps") {
+          setGpsBlockedOnManualDetect(false);
+        }
+      },
+    });
+    if (detected) {
+      applyDetectedLocation(detected, detected.source === "gps");
+      setGpsBlockedOnManualDetect(detected.source !== "gps");
+    } else {
+      setGpsBlockedOnManualDetect(true);
+      setGeoError(
+        t(
+          "تعذر تحديد الموقع عبر GPS أو الشبكة حالياً، يرجى اختيار مدينتك من القائمة السريعة أعلاه أو البحث عنها.",
+          "Could not detect location via GPS or network right now. Please pick or search your city above."
+        )
+      );
+    }
+    setGeoLoading(false);
+  };
+
+  const handleSelectCity = (city: CityOption) => {
+    localStorage.setItem("noor_city_manual", "1");
+    setGeoError(null);
+    setGpsBlockedOnManualDetect(false);
+    setCustomCoords(null);
+    setSelectedCity(city);
+    if (localStorage.getItem("noor_method_manual") !== "1") {
+      setMethodId(city.methodId);
+    }
+  };
+
+  const handleSelectSearchPlace = (place: PlaceSearchResult) => {
+    localStorage.removeItem("noor_city_manual");
+    setGeoError(null);
+    setGpsBlockedOnManualDetect(false);
+    setCustomCoords({
+      latitude: place.latitude,
+      longitude: place.longitude,
+      city: place.city,
+      country: place.country,
+      countryCode: place.countryCode,
+      cityLang: lang,
+      label: place.label,
+      source: "manual-search",
+      accuracyScore: 100,
+    });
+    if (localStorage.getItem("noor_method_manual") !== "1") {
+      const inferred = inferCalculationMethodFromCountry(place.countryCode);
+      if (inferred) setMethodId(inferred);
+    }
+  };
+
+  const handleTogglePrayerAlert = (key: PrayerKey) => {
+    setPrayerAlerts((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleTogglePrayerReminderAlert = (key: PrayerKey) => {
+    setPrayerReminderAlerts((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleToggleBookmark = (entry: BookmarkEntry) => {
+    const targetCategory = entry.category ?? "reading";
+    setBookmarks((prev) => {
+      const exists = prev.some(
+        (b) =>
+          b.surahNumber === entry.surahNumber &&
+          b.ayahNumberInSurah === entry.ayahNumberInSurah &&
+          (b.category ?? "reading") === targetCategory
+      );
+      if (exists) {
+        return prev.filter(
+          (b) =>
+            !(
+              b.surahNumber === entry.surahNumber &&
+              b.ayahNumberInSurah === entry.ayahNumberInSurah &&
+              (b.category ?? "reading") === targetCategory
+            )
+        );
+      }
+      return [{ ...entry, category: targetCategory }, ...prev];
+    });
+  };
+
+  const handleToggleJuz = (juz: number) => {
+    setCompletedJuz((prev) =>
+      prev.includes(juz) ? prev.filter((j) => j !== juz) : [...prev, juz].sort((a, b) => a - b)
+    );
+  };
+
+  const handleOpenSurah = useCallback((surahNumber: number, ayahNumber = 1, pageNumber?: number) => {
+    setSelectedSurahNumber(surahNumber);
+    setSelectedAyahNumber(ayahNumber);
+    setActiveSection((prevSection) => {
+      if (prevSection !== "mushaf" || pageNumber) {
+        setMushafPage(pageNumber ?? SURAH_START_PAGES[surahNumber] ?? 1);
+      }
+      return "mushaf";
+    });
+  }, []);
+
+  const handleUpdateLastRead = useCallback((surahNumber: number, ayahNumber: number) => {
+    setLastRead((prev) =>
+      prev.surahNumber === surahNumber && prev.ayahNumber === ayahNumber
+        ? prev
+        : { surahNumber, ayahNumber }
+    );
+  }, []);
+
+  const handleAskScholarAboutAyah = useCallback((ctx: string) => {
+    setScholarContextVerse(ctx);
+    setActiveSection("scholar");
+  }, []);
+
+  const handleCreateArtFromAyah = useCallback(
+    (ayahText: string, surahName: string, ayahNum: number) => {
+      setArtInspiration({ ayahText, surahName, ayahNum });
+      setActiveSection("studio");
+    },
+    []
+  );
+
+  const locationLabel = customCoords
+    ? customCoords.label
+    : lang === "en"
+    ? `${selectedCity.nameEn}, ${selectedCity.countryEn}`
+    : `${selectedCity.nameAr}، ${selectedCity.countryAr}`;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FBF9F5] text-[#1C1917] dark:bg-[#0D1110] dark:text-[#F2EFE9] transition-colors duration-200">
+      <TopNav
+        activeSection={activeSection}
+        onNavigate={setActiveSection}
+        onResumeReading={() => setActiveSection("mushaf")}
+      />
+
+      <MosqueFinderModal
+        open={mosqueFinderOpen}
+        onClose={() => setMosqueFinderOpen(false)}
+        initialLatitude={activeCoords.latitude}
+        initialLongitude={activeCoords.longitude}
+        locationLabel={locationLabel}
+        hasGpsCoords={Boolean(customCoords)}
+        onGpsCoordinatesChange={(latitude, longitude, label, meta) => {
+          localStorage.removeItem("noor_city_manual");
+          const src = meta?.source ?? "manual-search";
+          setCustomCoords({
+            latitude,
+            longitude,
+            city: meta?.city,
+            country: meta?.country,
+            countryCode: meta?.countryCode,
+            cityLang: lang,
+            label:
+              label ||
+              formatLocationLabel(latitude, longitude, lang, meta?.city, meta?.country, meta?.countryCode),
+            source: src,
+            accuracyScore:
+              meta?.accuracyScore ?? getLocationAccuracyScore(src, meta?.accuracyMeters),
+            accuracyMeters: meta?.accuracyMeters,
+          });
+        }}
+      />
+
+      {activeAdhanBanner && (
+        <div className="fixed top-2 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:min-w-[420px] z-[80] rounded-xl shadow-lg bg-[#14532D] text-[#FBF9F5] dark:bg-[#10B981] dark:text-[#052E16] px-4 py-3 text-xs sm:text-sm font-medium flex flex-wrap items-center justify-between gap-3">
+          <span>{activeAdhanBanner.message}</span>
+          <div className="flex items-center gap-3">
+            {activeAdhanBanner.isReminder && (activeAdhanBanner.prayerKey || activeAdhanBanner.isSalawat) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeAdhanBanner.isSalawat) {
+                    void playSalawatReminderVoice();
+                  } else if (activeAdhanBanner.prayerKey) {
+                    void playPrePrayerReminderVoice(activeAdhanBanner.prayerKey);
+                  }
+                }}
+                className="px-3 py-1 rounded-md bg-white text-[#14532D] hover:bg-stone-100 text-xs font-semibold cursor-pointer"
+              >
+                {activeAdhanBanner.blocked
+                  ? t("تشغيل التنبيه الصوتي", "Play Voice Alert")
+                  : t("إعادة نطق التنبيه", "Replay Voice Alert")}
+              </button>
+            )}
+            {!activeAdhanBanner.isReminder &&
+              (isAdhanPlaying ? (
+                <button
+                  type="button"
+                  onClick={() => stopActiveAudio()}
+                  className="px-3 py-1 rounded-md bg-white/15 hover:bg-white/25 dark:bg-black/15 dark:hover:bg-black/25 text-xs font-semibold cursor-pointer"
+                >
+                  {t("إيقاف الأذان", "Stop Adhan")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playRealAdhan({ muezzinId, mode: adhanMode });
+                  }}
+                  className="px-3 py-1 rounded-md bg-white text-[#14532D] hover:bg-stone-100 text-xs font-semibold cursor-pointer"
+                >
+                  {activeAdhanBanner.blocked
+                    ? t("تشغيل الأذان الآن", "Play Adhan Now")
+                    : t("إعادة تشغيل الأذان", "Replay Adhan")}
+                </button>
+              ))}
+            <button
+              type="button"
+              onClick={() => {
+                stopActiveAudio();
+                setActiveAdhanBanner(null);
+              }}
+              className="underline text-xs cursor-pointer"
+            >
+              {t("إغلاق", "Dismiss")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+        {activeSection === "muadhin" && (
+          <MuadhinView
+            now={now}
+            selectedCity={selectedCity}
+            customCoords={customCoords}
+            onSelectCity={handleSelectCity}
+            onSelectSearchPlace={handleSelectSearchPlace}
+            onRequestGeolocation={handleRequestGeolocation}
+            geoLoading={geoLoading}
+            geoError={geoError}
+            gpsBlockedOnManualDetect={gpsBlockedOnManualDetect}
+            onClearGpsBlocked={() => setGpsBlockedOnManualDetect(false)}
+            methodId={methodId}
+            onChangeMethod={(m) => {
+              localStorage.setItem("noor_method_manual", "1");
+              setMethodId(m);
+            }}
+            madhabId={madhabId}
+            onChangeMadhab={setMadhabId}
+            schedule={schedule}
+            prayerAlerts={prayerAlerts}
+            onTogglePrayerAlert={handleTogglePrayerAlert}
+            prayerReminderAlerts={prayerReminderAlerts}
+            onTogglePrayerReminderAlert={handleTogglePrayerReminderAlert}
+            reminderOffsetMin={reminderOffsetMin}
+            onChangeReminderOffsetMin={setReminderOffsetMin}
+            muezzinId={muezzinId}
+            onChangeMuezzinId={setMuezzinId}
+            adhanMode={adhanMode}
+            onChangeAdhanMode={setAdhanMode}
+            salawatEnabled={salawatEnabled}
+            onToggleSalawatEnabled={() => {
+              setSalawatEnabled((prev) => {
+                const next = !prev;
+                if (next) {
+                  const ts = Date.now();
+                  salawatLastTriggerRef.current = ts;
+                  try {
+                    localStorage.setItem("noor_salawat_last_ts", String(ts));
+                  } catch {
+                    // ignore
+                  }
+                }
+                return next;
+              });
+            }}
+            salawatIntervalHours={salawatIntervalHours}
+            onChangeSalawatIntervalHours={(hours) => {
+              setSalawatIntervalHours(hours);
+              const ts = Date.now();
+              salawatLastTriggerRef.current = ts;
+              try {
+                localStorage.setItem("noor_salawat_last_ts", String(ts));
+              } catch {
+                // ignore
+              }
+            }}
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((d) => !d)}
+            lastRead={lastRead}
+            completedJuz={completedJuz}
+            onToggleJuz={handleToggleJuz}
+            bookmarks={bookmarks}
+            onOpenSurah={handleOpenSurah}
+            onNavigate={setActiveSection}
+            onOpenMosqueFinder={() => setMosqueFinderOpen(true)}
+          />
+        )}
+
+        {activeSection === "mushaf" && (
+          <MushafView
+            selectedSurahNumber={selectedSurahNumber}
+            initialAyahNumber={selectedAyahNumber}
+            currentPage={mushafPage}
+            onPageChange={setMushafPage}
+            onSelectSurah={handleOpenSurah}
+            onNavigateSection={setActiveSection}
+            bookmarks={bookmarks}
+            onToggleBookmark={handleToggleBookmark}
+            onUpdateLastRead={handleUpdateLastRead}
+            onAskScholarAboutAyah={handleAskScholarAboutAyah}
+            onCreateArtFromAyah={handleCreateArtFromAyah}
+          />
+        )}
+
+        {activeSection === "qibla_adhkar" && (
+          <QiblaAdhkarView
+            schedule={schedule}
+            locationLabel={locationLabel}
+            onOpenMosqueFinder={() => setMosqueFinderOpen(true)}
+          />
+        )}
+
+        {activeSection === "scholar" && (
+          <ScholarChatView
+            contextVerse={scholarContextVerse}
+            onClearContextVerse={() => setScholarContextVerse(null)}
+          />
+        )}
+
+        {activeSection === "studio" && (
+          <VerseArtStudioView
+            initialInspiration={artInspiration}
+          />
+        )}
+      </main>
+
+      <footer className="border-t border-[#E5DEC9] dark:border-[#242C29] py-6 px-4 sm:px-6 lg:px-8 mt-auto">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-[#78716C] dark:text-[#A8A29E]">
+          <span>
+            {t(
+              "مؤذن ومصحف المفسر الذكي · مواقيت فلكية دقيقة ومصحف وتفسير ميسّر ووسيط",
+              "Muadhin & Mushaf Al-Mufassir · Accurate Astronomical Prayer Times, Quran & Tafsir"
+            )}
+          </span>
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setActiveSection("muadhin")}
+              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+            >
+              {t("المواقيت", "Prayer Times")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("mushaf")}
+              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+            >
+              {t("المصحف", "Mushaf")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMosqueFinderOpen(true)}
+              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+            >
+              {t("أقرب مسجد", "Nearest Mosque")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("qibla_adhkar")}
+              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+            >
+              {t("الأذكار والقبلة", "Qibla & Adhkar")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("scholar")}
+              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+            >
+              {t("المُفسّر الذكي", "AI Scholar")}
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LanguageProvider>
+      <AppContent />
+    </LanguageProvider>
+  );
+}

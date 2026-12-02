@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14532D" />
+      <stop offset="100%" stop-color="#0B331B" />
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F6E5BA" />
+      <stop offset="50%" stop-color="#D4AF37" />
+      <stop offset="100%" stop-color="#B68A3A" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)" />
+  <rect x="28" y="28" width="456" height="456" rx="84" fill="none" stroke="url(#gold)" stroke-width="4" stroke-opacity="0.45" />
+  <!-- 8-point Rub el Hizb Islamic geometric star -->
+  <g transform="translate(256,256)">
+    <rect x="-124" y="-124" width="248" height="248" rx="18" fill="none" stroke="url(#gold)" stroke-width="10" />
+    <rect x="-124" y="-124" width="248" height="248" rx="18" fill="none" stroke="url(#gold)" stroke-width="10" transform="rotate(45)" />
+    <circle cx="0" cy="0" r="88" fill="#0B331B" stroke="url(#gold)" stroke-width="6" />
+  </g>
+  <!-- Open Mushaf book motif inside -->
+  <g transform="translate(256,262)">
+    <path d="M -68 -40 C -42 -48, -16 -44, 0 -30 C 16 -44, 42 -48, 68 -40 L 68 38 C 42 30, 16 34, 0 46 C -16 34, -42 30, -68 38 Z" fill="#FAF7F0" stroke="url(#gold)" stroke-width="5" stroke-linejoin="round" />
+    <line x1="0" y1="-30" x2="0" y2="46" stroke="#B68A3A" stroke-width="4" />
+    <line x1="-50" y1="-18" x2="-14" y2="-13" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
+    <line x1="-50" y1="-1" x2="-14" y2="4" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
+    <line x1="-50" y1="16" x2="-14" y2="21" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
+    <line x1="14" y1="-13" x2="50" y2="-18" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
+    <line x1="14" y1="4" x2="50" y2="-1" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
+    <line x1="14" y1="21" x2="50" y2="16" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
+  </g>
+</svg>
