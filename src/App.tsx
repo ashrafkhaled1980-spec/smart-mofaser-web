@@ -100,6 +100,11 @@ function AppContent() {
   activeSectionRef.current = activeSection;
   const [now, setNow] = useState<Date>(() => new Date());
 
+  // Mosque Finder Modal state declared early for history synchronization refs
+  const [mosqueFinderOpen, setMosqueFinderOpen] = useState(false);
+  const mosqueFinderOpenRef = useRef<boolean>(mosqueFinderOpen);
+  mosqueFinderOpenRef.current = mosqueFinderOpen;
+
   useEffect(() => {
     if (activeSection === "mushaf") {
       void requestAppFullscreen();
@@ -107,6 +112,109 @@ function AppContent() {
       void exitAppFullscreen();
     }
   }, [activeSection]);
+
+  // Sync navigation and modal state with browser/Android WebView history so hardware Back button
+  // returns cleanly from Mushaf (or sub-views/modal) to Home instead of exiting the APK.
+  useEffect(() => {
+    try {
+      const existing = window.history.state as {
+        noorSection?: AppSection;
+        noorModal?: string | null;
+        depth?: number;
+      } | null;
+      if (!existing || typeof existing.noorSection !== "string") {
+        window.history.replaceState(
+          { noorSection: activeSectionRef.current, noorModal: null, depth: 0 },
+          ""
+        );
+      }
+    } catch {
+      // Ignore history restrictions
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state as {
+        noorSection?: AppSection;
+        noorModal?: string | null;
+      } | null;
+      const targetSection: AppSection = state?.noorSection ?? "muadhin";
+      const targetModalOpen = state?.noorModal === "mosque";
+      setMosqueFinderOpen(targetModalOpen);
+      setActiveSection(targetSection);
+      window.scrollTo(0, 0);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, []);
+
+  const navigateToSection = useCallback((nextSection: AppSection) => {
+    const currentState = window.history.state as {
+      noorSection?: AppSection;
+      noorModal?: string | null;
+      depth?: number;
+    } | null;
+    const currentDepth = typeof currentState?.depth === "number" ? currentState.depth : 0;
+
+    if (nextSection === activeSectionRef.current && !mosqueFinderOpenRef.current) {
+      return;
+    }
+
+    if (nextSection === "muadhin") {
+      if (currentDepth > 0) {
+        window.history.go(-currentDepth);
+      } else {
+        setMosqueFinderOpen(false);
+        setActiveSection("muadhin");
+        window.scrollTo(0, 0);
+      }
+      return;
+    }
+
+    setMosqueFinderOpen(false);
+    try {
+      window.history.pushState(
+        { noorSection: nextSection, noorModal: null, depth: currentDepth + 1 },
+        ""
+      );
+    } catch {
+      // Ignore history restrictions
+    }
+    setActiveSection(nextSection);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const openMosqueFinder = useCallback(() => {
+    if (mosqueFinderOpenRef.current) return;
+    const currentState = window.history.state as {
+      noorSection?: AppSection;
+      noorModal?: string | null;
+      depth?: number;
+    } | null;
+    const currentDepth = typeof currentState?.depth === "number" ? currentState.depth : 0;
+    try {
+      window.history.pushState(
+        { noorSection: activeSectionRef.current, noorModal: "mosque", depth: currentDepth + 1 },
+        ""
+      );
+    } catch {
+      // Ignore history restrictions
+    }
+    setMosqueFinderOpen(true);
+  }, []);
+
+  const closeMosqueFinder = useCallback(() => {
+    const currentState = window.history.state as {
+      noorModal?: string | null;
+    } | null;
+    if (currentState?.noorModal === "mosque") {
+      window.history.back();
+    } else {
+      setMosqueFinderOpen(false);
+    }
+  }, []);
 
   // Theme
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -294,8 +402,7 @@ function AppContent() {
   const [isAdhanPlaying, setIsAdhanPlaying] = useState(false);
   const triggeredKeysRef = useRef<Set<string>>(new Set());
 
-  // Mosque Finder Modal (Leaflet + OpenStreetMap + Overpass API)
-  const [mosqueFinderOpen, setMosqueFinderOpen] = useState(false);
+  // Triggered keys and playback state initialized above; Mosque Finder state hoisted for history sync.
 
   // Unlock HTMLAudioElement & AudioContext on first user interaction + sync playback state
   useEffect(() => {
@@ -795,15 +902,18 @@ function AppContent() {
     );
   };
 
-  const handleOpenSurah = useCallback((surahNumber: number, ayahNumber = 1, pageNumber?: number) => {
-    setSelectedSurahNumber(surahNumber);
-    setSelectedAyahNumber(ayahNumber);
-    if (activeSectionRef.current !== "mushaf" || pageNumber !== undefined) {
-      setMushafPage(pageNumber ?? SURAH_START_PAGES[surahNumber] ?? 1);
-    }
-    setActiveSection("mushaf");
-    void requestAppFullscreen();
-  }, []);
+  const handleOpenSurah = useCallback(
+    (surahNumber: number, ayahNumber = 1, pageNumber?: number) => {
+      setSelectedSurahNumber(surahNumber);
+      setSelectedAyahNumber(ayahNumber);
+      if (activeSectionRef.current !== "mushaf" || pageNumber !== undefined) {
+        setMushafPage(pageNumber ?? SURAH_START_PAGES[surahNumber] ?? 1);
+      }
+      navigateToSection("mushaf");
+      void requestAppFullscreen();
+    },
+    [navigateToSection]
+  );
 
   const handleUpdateLastRead = useCallback((surahNumber: number, ayahNumber: number) => {
     setLastRead((prev) =>
@@ -813,17 +923,20 @@ function AppContent() {
     );
   }, []);
 
-  const handleAskScholarAboutAyah = useCallback((ctx: string) => {
-    setScholarContextVerse(ctx);
-    setActiveSection("scholar");
-  }, []);
+  const handleAskScholarAboutAyah = useCallback(
+    (ctx: string) => {
+      setScholarContextVerse(ctx);
+      navigateToSection("scholar");
+    },
+    [navigateToSection]
+  );
 
   const handleCreateArtFromAyah = useCallback(
     (ayahText: string, surahName: string, ayahNum: number) => {
       setArtInspiration({ ayahText, surahName, ayahNum });
-      setActiveSection("studio");
+      navigateToSection("studio");
     },
-    []
+    [navigateToSection]
   );
 
   const locationLabel = customCoords
@@ -878,13 +991,13 @@ function AppContent() {
   }, [syncNativeSchedule]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FBF9F5] text-[#1C1917] dark:bg-[#0D1110] dark:text-[#F2EFE9] transition-colors duration-200">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col bg-[#FBF9F5] text-[#1C1917] dark:bg-[#0D1110] dark:text-[#F2EFE9] transition-colors duration-200">
       {activeSection !== "mushaf" && (
         <TopNav
           activeSection={activeSection}
-          onNavigate={setActiveSection}
+          onNavigate={navigateToSection}
           onResumeReading={() => {
-            setActiveSection("mushaf");
+            navigateToSection("mushaf");
             void requestAppFullscreen();
           }}
         />
@@ -892,7 +1005,7 @@ function AppContent() {
 
       <MosqueFinderModal
         open={mosqueFinderOpen}
-        onClose={() => setMosqueFinderOpen(false)}
+        onClose={closeMosqueFinder}
         initialLatitude={activeCoords.latitude}
         initialLongitude={activeCoords.longitude}
         locationLabel={locationLabel}
@@ -1047,8 +1160,8 @@ function AppContent() {
             onToggleJuz={handleToggleJuz}
             bookmarks={bookmarks}
             onOpenSurah={handleOpenSurah}
-            onNavigate={setActiveSection}
-            onOpenMosqueFinder={() => setMosqueFinderOpen(true)}
+            onNavigate={navigateToSection}
+            onOpenMosqueFinder={openMosqueFinder}
             onRefreshNativeNotifications={() => syncNativeSchedule(true)}
           />
         )}
@@ -1060,7 +1173,7 @@ function AppContent() {
             currentPage={mushafPage}
             onPageChange={setMushafPage}
             onSelectSurah={handleOpenSurah}
-            onNavigateSection={setActiveSection}
+            onNavigateSection={navigateToSection}
             bookmarks={bookmarks}
             onToggleBookmark={handleToggleBookmark}
             onUpdateLastRead={handleUpdateLastRead}
@@ -1073,7 +1186,7 @@ function AppContent() {
           <QiblaAdhkarView
             schedule={schedule}
             locationLabel={locationLabel}
-            onOpenMosqueFinder={() => setMosqueFinderOpen(true)}
+            onOpenMosqueFinder={openMosqueFinder}
           />
         )}
 
@@ -1103,35 +1216,35 @@ function AppContent() {
             <div className="flex flex-wrap items-center gap-4">
               <button
                 type="button"
-                onClick={() => setActiveSection("muadhin")}
+                onClick={() => navigateToSection("muadhin")}
                 className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
               >
                 {t("المواقيت", "Prayer Times")}
               </button>
               <button
                 type="button"
-                onClick={() => setActiveSection("mushaf")}
+                onClick={() => navigateToSection("mushaf")}
                 className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
               >
                 {t("المصحف", "Mushaf")}
               </button>
               <button
                 type="button"
-                onClick={() => setMosqueFinderOpen(true)}
+                onClick={openMosqueFinder}
                 className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
               >
                 {t("أقرب مسجد", "Nearest Mosque")}
               </button>
               <button
                 type="button"
-                onClick={() => setActiveSection("qibla_adhkar")}
+                onClick={() => navigateToSection("qibla_adhkar")}
                 className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
               >
                 {t("الأذكار والقبلة", "Qibla & Adhkar")}
               </button>
               <button
                 type="button"
-                onClick={() => setActiveSection("scholar")}
+                onClick={() => navigateToSection("scholar")}
                 className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
               >
                 {t("المُفسّر الذكي", "AI Scholar")}

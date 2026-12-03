@@ -1,32 +1,73 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#14532D" />
-      <stop offset="100%" stop-color="#0B331B" />
+    <radialGradient id="glowTL" cx="12%" cy="12%" r="65%">
+      <stop offset="0%" stop-color="#D72638" />
+      <stop offset="55%" stop-color="#E78A8D" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#FAF4E8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowBR" cx="88%" cy="88%" r="68%">
+      <stop offset="0%" stop-color="#065A6D" />
+      <stop offset="45%" stop-color="#089BB3" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#FAF4E8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="emeraldGrad" cx="45%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#0B7B5C" />
+      <stop offset="70%" stop-color="#045840" />
+      <stop offset="100%" stop-color="#023E2D" />
+    </radialGradient>
+    <linearGradient id="crescentGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF0A8" />
+      <stop offset="35%" stop-color="#F7CC45" />
+      <stop offset="75%" stop-color="#D49B1A" />
+      <stop offset="100%" stop-color="#9A6B0C" />
     </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#F6E5BA" />
-      <stop offset="50%" stop-color="#D4AF37" />
-      <stop offset="100%" stop-color="#B68A3A" />
+    <linearGradient id="bookGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF2AE" />
+      <stop offset="50%" stop-color="#F6C945" />
+      <stop offset="100%" stop-color="#D79E1B" />
     </linearGradient>
+    <filter id="dropShadow" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="4" dy="10" stdDeviation="12" flood-color="#041F17" flood-opacity="0.45" />
+    </filter>
+    <mask id="crescentCut">
+      <rect width="512" height="512" fill="#000" />
+      <circle cx="252" cy="252" r="180" fill="#fff" />
+      <circle cx="288" cy="240" r="154" fill="#000" />
+    </mask>
   </defs>
-  <rect width="512" height="512" rx="108" fill="url(#bg)" />
-  <rect x="28" y="28" width="456" height="456" rx="84" fill="none" stroke="url(#gold)" stroke-width="4" stroke-opacity="0.45" />
-  <!-- 8-point Rub el Hizb Islamic geometric star -->
-  <g transform="translate(256,256)">
-    <rect x="-124" y="-124" width="248" height="248" rx="18" fill="none" stroke="url(#gold)" stroke-width="10" />
-    <rect x="-124" y="-124" width="248" height="248" rx="18" fill="none" stroke="url(#gold)" stroke-width="10" transform="rotate(45)" />
-    <circle cx="0" cy="0" r="88" fill="#0B331B" stroke="url(#gold)" stroke-width="6" />
+
+  <!-- Soft luminous multi-tone background -->
+  <rect width="512" height="512" rx="108" fill="#FAF4E8" />
+  <rect width="512" height="512" rx="108" fill="url(#glowTL)" />
+  <rect width="512" height="512" rx="108" fill="url(#glowBR)" />
+
+  <!-- Deep emerald medallion -->
+  <g filter="url(#dropShadow)">
+    <circle cx="286" cy="242" r="152" fill="url(#emeraldGrad)" />
+    <!-- 3D Golden Crescent wrapping left & bottom -->
+    <rect width="512" height="512" fill="url(#crescentGold)" mask="url(#crescentCut)" />
   </g>
-  <!-- Open Mushaf book motif inside -->
-  <g transform="translate(256,262)">
-    <path d="M -68 -40 C -42 -48, -16 -44, 0 -30 C 16 -44, 42 -48, 68 -40 L 68 38 C 42 30, 16 34, 0 46 C -16 34, -42 30, -68 38 Z" fill="#FAF7F0" stroke="url(#gold)" stroke-width="5" stroke-linejoin="round" />
-    <line x1="0" y1="-30" x2="0" y2="46" stroke="#B68A3A" stroke-width="4" />
-    <line x1="-50" y1="-18" x2="-14" y2="-13" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
-    <line x1="-50" y1="-1" x2="-14" y2="4" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
-    <line x1="-50" y1="16" x2="-14" y2="21" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
-    <line x1="14" y1="-13" x2="50" y2="-18" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
-    <line x1="14" y1="4" x2="50" y2="-1" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
-    <line x1="14" y1="21" x2="50" y2="16" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.7" />
+
+  <!-- Open Golden Quran inside emerald medallion -->
+  <g transform="translate(284,250)" stroke="#034230" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Outer cover / lower pages -->
+    <path d="M -112 -52 L -112 46 Q -54 50 0 80 Q 54 50 112 46 L 112 -52" fill="#D59E1C" />
+    <path d="M -100 -60 L -100 38 Q -48 42 0 70 Q 48 42 100 38 L 100 -60" fill="#E8B830" />
+    <!-- Left open page -->
+    <path d="M 0 -46 Q -42 -68 -88 -66 L -88 32 Q -42 34 0 58 Z" fill="url(#bookGold)" />
+    <!-- Right open page -->
+    <path d="M 0 -46 Q 42 -68 88 -66 L 88 32 Q 42 34 0 58 Z" fill="url(#bookGold)" />
+    <!-- Left page 4 lines -->
+    <path d="M -70 -40 Q -40 -40 -16 -27" fill="none" stroke="#034230" stroke-width="5.5" />
+    <path d="M -70 -22 Q -40 -22 -16 -9" fill="none" stroke="#034230" stroke-width="5.5" />
+    <path d="M -70 -4 Q -40 -4 -16 9" fill="none" stroke="#034230" stroke-width="5.5" />
+    <path d="M -70 14 Q -40 14 -16 27" fill="none" stroke="#034230" stroke-width="5.5" />
+    <!-- Right page 8-point Rub el Hizb star -->
+    <g transform="translate(46,-8)">
+      <rect x="-21" y="-21" width="42" height="42" fill="none" stroke="#034230" stroke-width="4.5" />
+      <rect x="-21" y="-21" width="42" height="42" fill="none" stroke="#034230" stroke-width="4.5" transform="rotate(45)" />
+      <rect x="-19" y="-19" width="38" height="38" fill="#FCE588" stroke="none" />
+      <rect x="-19" y="-19" width="38" height="38" fill="#FCE588" stroke="none" transform="rotate(45)" />
+    </g>
   </g>
 </svg>

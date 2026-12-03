@@ -17,6 +17,14 @@
     --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   }
 
+  html,
+  body,
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;

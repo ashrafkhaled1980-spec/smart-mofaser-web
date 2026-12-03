@@ -388,7 +388,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   };
 
   return (
-    <div className="space-y-4 pb-10">
+    <div className="space-y-4 pb-10 w-full max-w-full overflow-x-hidden">
       {/* Workspace Utility Strip below Top Bar */}
       <section className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[#E5DEC9] dark:border-[#242C29]">
         <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-[#57534E] dark:text-[#A8A29E]">
@@ -597,16 +597,16 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
         className="rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-[#FBF9F5] dark:bg-[#151A18] p-3 sm:p-4.5 shadow-xs space-y-3.5"
       >
         {/* Row 1: Countdown & Next Prayer info */}
-        <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-[#E5DEC9] dark:border-[#242C29]">
-          <div className="flex items-center gap-2 text-sm sm:text-base text-[#57534E] dark:text-[#A8A29E] whitespace-nowrap">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E5DEC9] dark:border-[#242C29]">
+          <div className="flex items-center gap-2 text-sm sm:text-base text-[#57534E] dark:text-[#A8A29E] min-w-0">
             <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-[#14532D] dark:text-[#34D399] shrink-0" />
-            <span className="font-medium">
+            <span className="font-medium truncate">
               {nextPrayerKey === "sunrise"
                 ? t("المتبقي للشروق:", "Until Sunrise:")
                 : t("المتبقي لصلاة", "Until")}
             </span>
             {nextPrayerKey !== "sunrise" && (
-              <strong className="font-bold text-[#1C1917] dark:text-[#F2EFE9] text-base sm:text-lg">
+              <strong className="font-bold text-[#1C1917] dark:text-[#F2EFE9] text-base sm:text-lg shrink-0">
                 {nextPrayerName}:
               </strong>
             )}
@@ -1254,11 +1254,11 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
                   <span className="text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
                     {t("المذهب الفقهي (صلاة العصر):", "Asr Calculation (Madhab):")}
                   </span>
-                  <div className="flex items-center p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#131715] border border-[#E5DEC9] dark:border-[#242C29]">
+                  <div className="flex flex-wrap items-center p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#131715] border border-[#E5DEC9] dark:border-[#242C29] max-w-full">
                     <button
                       type="button"
                       onClick={() => onChangeMadhab("Shafi")}
-                      className={`px-3 py-1 text-xs rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-2.5 sm:px-3 py-1 text-xs rounded-md transition-colors cursor-pointer ${
                         madhabId === "Shafi"
                           ? "bg-white dark:bg-[#1A201D] text-[#14532D] dark:text-[#6EE7B7] font-semibold shadow-xs"
                           : "text-[#57534E] dark:text-[#A8A29E]"
@@ -1269,7 +1269,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onChangeMadhab("Hanafi")}
-                      className={`px-3 py-1 text-xs rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-2.5 sm:px-3 py-1 text-xs rounded-md transition-colors cursor-pointer ${
                         madhabId === "Hanafi"
                           ? "bg-white dark:bg-[#1A201D] text-[#14532D] dark:text-[#6EE7B7] font-semibold shadow-xs"
                           : "text-[#57534E] dark:text-[#A8A29E]"

@@ -335,18 +335,20 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
 
   useLayoutEffect(() => {
     let active = true;
-    document.fonts?.ready?.then(() => {
+    const bump = () => {
       if (active) setViewportTick((tick) => tick + 1);
-    });
+    };
+    document.fonts?.ready?.then(bump);
     const container = pageContainerRef.current;
-    if (!container) return () => { active = false; };
-    const ro = new ResizeObserver(() => {
-      setViewportTick((tick) => tick + 1);
-    });
-    ro.observe(container);
+    const ro = container ? new ResizeObserver(bump) : null;
+    if (container && ro) ro.observe(container);
+    window.addEventListener("resize", bump);
+    window.visualViewport?.addEventListener("resize", bump);
     return () => {
       active = false;
-      ro.disconnect();
+      ro?.disconnect();
+      window.removeEventListener("resize", bump);
+      window.visualViewport?.removeEventListener("resize", bump);
     };
   }, []);
 
@@ -516,7 +518,10 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
       // If still under 15 lines (sparse page), gently narrow column until verses reach 15 lines
       if (attempt.lines < 15) {
         setWordSpacing(0);
-        const minNarrowW = Math.max(Math.min(innerW, 210), Math.round(chosenColW * 0.64));
+        const minNarrowW =
+          innerW < 540
+            ? Math.max(Math.min(innerW, 250), Math.round(innerW * 0.86))
+            : Math.max(Math.min(innerW, 210), Math.round(chosenColW * 0.64));
         let loW = minNarrowW;
         let hiW = chosenColW;
         let targetW = chosenColW;
@@ -564,18 +569,28 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
   // Non-passive native touch & mouse swipe listeners so browsers/iframes never hijack horizontal flips
   useEffect(() => {
     const prevHtmlOverscrollX = document.documentElement.style.overscrollBehaviorX;
+    const prevHtmlOverscrollY = document.documentElement.style.overscrollBehaviorY;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
     const prevBodyOverscrollX = document.body.style.overscrollBehaviorX;
+    const prevBodyOverscrollY = document.body.style.overscrollBehaviorY;
     const prevBodyOverflow = document.body.style.overflow;
 
     document.documentElement.style.overscrollBehaviorX = "none";
+    document.documentElement.style.overscrollBehaviorY = "none";
+    document.documentElement.style.overflow = "hidden";
     document.body.style.overscrollBehaviorX = "none";
+    document.body.style.overscrollBehaviorY = "none";
     document.body.style.overflow = "hidden";
+    window.scrollTo(0, 0);
 
     const el = swipeRootRef.current;
     if (!el) {
       return () => {
         document.documentElement.style.overscrollBehaviorX = prevHtmlOverscrollX;
+        document.documentElement.style.overscrollBehaviorY = prevHtmlOverscrollY;
+        document.documentElement.style.overflow = prevHtmlOverflow;
         document.body.style.overscrollBehaviorX = prevBodyOverscrollX;
+        document.body.style.overscrollBehaviorY = prevBodyOverscrollY;
         document.body.style.overflow = prevBodyOverflow;
       };
     }
@@ -792,7 +807,10 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
 
     return () => {
       document.documentElement.style.overscrollBehaviorX = prevHtmlOverscrollX;
+      document.documentElement.style.overscrollBehaviorY = prevHtmlOverscrollY;
+      document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overscrollBehaviorX = prevBodyOverscrollX;
+      document.body.style.overscrollBehaviorY = prevBodyOverscrollY;
       document.body.style.overflow = prevBodyOverflow;
       el.removeEventListener("touchstart", onTouchStart);
       el.removeEventListener("touchmove", onTouchMove);
@@ -859,8 +877,11 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
         if (Date.now() < suppressDblClickUntilRef.current) return;
         onToggleExpandedWriting();
       }}
-      style={{ touchAction: "pan-y", overscrollBehaviorX: "none" }}
-      className="fixed inset-0 z-50 w-screen h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] overflow-hidden select-none bg-[#FAF7F0] flex flex-col"
+      style={{
+        touchAction: readingScript === "en" ? "pan-y" : "none",
+        overscrollBehavior: "none",
+      }}
+      className="fixed inset-0 z-50 w-full max-w-full h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] overflow-hidden select-none bg-[#FAF7F0] flex flex-col"
     >
       {expandedWriting && (
         <button
@@ -1161,7 +1182,10 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
           {/* Main Quranic Text Viewport */}
           <div
             ref={pageContainerRef}
-            style={{ touchAction: "pan-y", perspective: "1600px" }}
+            style={{
+              touchAction: readingScript === "en" ? "pan-y" : "none",
+              perspective: "1600px",
+            }}
             className={`relative flex-1 min-h-0 flex flex-col ${
               readingScript === "en" ? "overflow-y-auto" : "overflow-hidden"
             } ${
@@ -1189,8 +1213,8 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                     ))}
                   </div>
                 ) : error ? (
-                  <div className="py-12 text-center space-y-3">
-                    <p className="text-sm text-red-700">{error}</p>
+                  <div className="py-12 px-4 max-w-full text-center space-y-3">
+                    <p className="text-sm text-red-700 break-words leading-relaxed">{error}</p>
                     <button
                       type="button"
                       onClick={(e) => {

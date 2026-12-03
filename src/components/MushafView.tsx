@@ -56,6 +56,10 @@ import {
   downloadAudioBatch,
   downloadEnglishQuranOffline,
   downloadFullMushafOffline,
+  fetchMushafPageOnline,
+  fetchSurahOnline,
+  fetchWaseetTafsirPageOnline,
+  fetchWaseetTafsirSurahOnline,
   getAllQuranGlobalAyahNumbers,
   getJuzGlobalAyahNumbers,
   getOfflineEnglishPage,
@@ -68,6 +72,7 @@ import {
   resolvePlayableAyahAudio,
   saveOfflinePage,
   searchAyahOffline,
+  searchAyahOnline,
   searchEnglishAyahOffline,
 } from "../utils/offlineQuran";
 import { startAudioRecording, type ActiveAudioRecorder } from "../utils/voiceRecorder";
@@ -487,15 +492,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
             if (typeof navigator !== "undefined" && !navigator.onLine) {
               throw new Error("offline");
             }
-            const res = await fetch(`/api/quran/page/${pageNum}`);
-            if (!res.ok) {
-              const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-              throw new Error(
-                errBody.error ||
-                  t("تعذر تحميل صفحة المصحف.", "Unable to load Mushaf page.")
-              );
-            }
-            const data = (await res.json()) as MushafPageData;
+            const data = await fetchMushafPageOnline(pageNum);
             clientPageCache.set(pageNum, data);
             void saveOfflinePage(data);
             setPageData(data);
@@ -559,13 +556,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 clientPageCache.set(adj, off);
                 return;
               }
-              fetch(`/api/quran/page/${adj}`)
-                .then((r) => (r.ok ? r.json() : null))
-                .then((d: MushafPageData | null) => {
-                  if (d) {
-                    clientPageCache.set(adj, d);
-                    void saveOfflinePage(d);
-                  }
+              fetchMushafPageOnline(adj)
+                .then((d) => {
+                  clientPageCache.set(adj, d);
+                  void saveOfflinePage(d);
                 })
                 .catch(() => {});
             });
@@ -644,14 +638,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
       }
 
       try {
-        const res = await fetch(`/api/quran/surah/${selectedSurahNumber}`);
-        if (!res.ok) {
-          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(
-            errBody.error || t("تعذر تحميل السورة.", "Unable to load Surah.")
-          );
-        }
-        const data = (await res.json()) as SurahData;
+        const data = await fetchSurahOnline(selectedSurahNumber);
         if (!cancelled) {
           setSurahData(data);
           setSurahLoading(false);
@@ -703,11 +690,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
     let cancelled = false;
     setWaseetLoading(true);
-    fetch(`/api/quran/tafsir/waseet/page/${pageData.pageNumber}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json: { pageNumber?: number; tafsirByAyah?: Record<number, string> } | null) => {
-        if (cancelled || !json?.tafsirByAyah) return;
-        const map = json.tafsirByAyah;
+    fetchWaseetTafsirPageOnline(pageData.pageNumber)
+      .then((map) => {
+        if (cancelled || !map) return;
         setPageData((prev) => {
           if (!prev || prev.pageNumber !== pageData.pageNumber) return prev;
           const updated: MushafPageData = {
@@ -742,11 +727,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
     let cancelled = false;
     setWaseetLoading(true);
-    fetch(`/api/quran/tafsir/waseet/surah/${surahData.number}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json: { number?: number; tafsirByAyah?: Record<number, string> } | null) => {
-        if (cancelled || !json?.tafsirByAyah) return;
-        const map = json.tafsirByAyah;
+    fetchWaseetTafsirSurahOnline(surahData.number)
+      .then((map) => {
+        if (cancelled || !map) return;
         setSurahData((prev) => {
           if (!prev || prev.number !== surahData.number) return prev;
           return {
@@ -831,19 +814,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
           return;
         }
 
-        const res = await fetch(
-          `/api/quran/search?q=${encodeURIComponent(trimmed)}&limit=40`
-        );
-        if (!res.ok) {
-          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(
-            errBody.error || t("تعذر البحث عن الآية.", "Unable to search verses.")
-          );
-        }
-        const data = (await res.json()) as {
-          totalMatches: number;
-          results: AyahSearchResult[];
-        };
+        const data = await searchAyahOnline(trimmed, 40);
         if (cancelled) return;
         setAyahResults(data.results ?? []);
         setAyahTotalMatches(data.totalMatches ?? data.results?.length ?? 0);
