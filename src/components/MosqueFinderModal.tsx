@@ -46,7 +46,12 @@ interface OverpassElement {
   tags?: Record<string, string>;
 }
 
-const OVERPASS_INTERPRETER_URL = "https://overpass-api.de/api/interpreter";
+const OVERPASS_MIRRORS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+];
 
 function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371000;
@@ -60,14 +65,22 @@ function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number)
 }
 
 function buildOverpassQuery(lat: number, lng: number, radiusMeters: number): string {
-  return `[out:json][timeout:10];
+  return `[out:json][timeout:18];
 (
-  nwr["amenity"="place_of_worship"]["religion"="muslim"](around:${radiusMeters},${lat},${lng});
-  nwr["building"="mosque"](around:${radiusMeters},${lat},${lng});
-  nwr["historic"="mosque"](around:${radiusMeters},${lat},${lng});
-  nwr["amenity"="place_of_worship"]["name"~"مسجد|جامع|مصلى|Mosque|Masjid|Jami|Camii|Cami",i](around:${radiusMeters},${lat},${lng});
+  node["amenity"="place_of_worship"]["religion"="muslim"](around:${radiusMeters},${lat},${lng});
+  way["amenity"="place_of_worship"]["religion"="muslim"](around:${radiusMeters},${lat},${lng});
+  relation["amenity"="place_of_worship"]["religion"="muslim"](around:${radiusMeters},${lat},${lng});
+  node["building"="mosque"](around:${radiusMeters},${lat},${lng});
+  way["building"="mosque"](around:${radiusMeters},${lat},${lng});
+  relation["building"="mosque"](around:${radiusMeters},${lat},${lng});
+  node["historic"="mosque"](around:${radiusMeters},${lat},${lng});
+  way["historic"="mosque"](around:${radiusMeters},${lat},${lng});
+  relation["historic"="mosque"](around:${radiusMeters},${lat},${lng});
+  node["amenity"="place_of_worship"]["name"~"مسجد|جامع|مصلى|Mosque|Masjid|Jami|Camii|Cami",i](around:${radiusMeters},${lat},${lng});
+  way["amenity"="place_of_worship"]["name"~"مسجد|جامع|مصلى|Mosque|Masjid|Jami|Camii|Cami",i](around:${radiusMeters},${lat},${lng});
+  relation["amenity"="place_of_worship"]["name"~"مسجد|جامع|مصلى|Mosque|Masjid|Jami|Camii|Cami",i](around:${radiusMeters},${lat},${lng});
 );
-out center tags 150;`;
+out center tags 180;`;
 }
 
 function parseOverpassElements(
@@ -226,6 +239,7 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
   const [selectedMosque, setSelectedMosque] = useState<MosquePlace | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fetchOutcome, setFetchOutcome] = useState<"idle" | "success" | "empty" | "timeout" | "error">("idle");
   const [tileWarning, setTileWarning] = useState(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -363,6 +377,7 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
     setUsingGps(alreadyHasCoords);
     setSelectedMosque(null);
     setErrorMsg(null);
+    setFetchOutcome("idle");
     setGeoNotice(null);
     setTileWarning(false);
     setRadiusMeters(2000);
@@ -379,6 +394,7 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
         setIsOffline(true);
         setLoading(false);
         setMosques([]);
+        setFetchOutcome("error");
         setErrorMsg(
           t(
             "لا يتوفر اتصال بالإنترنت حالياً. يرجى الاتصال بالشبكة لتحميل الخريطة والبحث عن المساجد القريبة عبر OpenStreetMap.",
@@ -390,81 +406,141 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
 
       setLoading(true);
       setErrorMsg(null);
+      setFetchOutcome("idle");
+
+      let hadTimeout = false;
 
       try {
         let parsed: MosquePlace[] = [];
+        let overpassSucceeded = false;
 
-        // 1. Direct query to Overpass API (overpass-api.de) from client — zero API keys
-        try {
-          const overpassQuery = buildOverpassQuery(lat, lng, radius);
-          const directRes = await fetch(OVERPASS_INTERPRETER_URL, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-              Accept: "application/json",
-            },
-            body: new URLSearchParams({ data: overpassQuery }).toString(),
-            signal: AbortSignal.timeout(6500),
-          });
-          if (directRes.ok) {
-            const directJson = (await directRes.json()) as {
-              elements?: OverpassElement[];
-            };
-            if (Array.isArray(directJson.elements)) {
-              parsed = parseOverpassElements(directJson.elements, lat, lng, radius, lang, query);
+        // 1. Try Overpass API across multiple global mirrors with generous timeout (zero API keys)
+        const overpassQuery = buildOverpassQuery(lat, lng, radius);
+        for (const mirrorUrl of OVERPASS_MIRRORS) {
+          try {
+            const directRes = await fetch(mirrorUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+              },
+              body: new URLSearchParams({ data: overpassQuery }).toString(),
+              signal: AbortSignal.timeout(13000),
+            });
+            if (directRes.ok) {
+              const directJson = (await directRes.json().catch(() => null)) as {
+                elements?: OverpassElement[];
+                remark?: string;
+              } | null;
+              const remarkText = typeof directJson?.remark === "string" ? directJson.remark : "";
+              const hasRemarkError =
+                remarkText.length > 0 && /timeout|timed out|runtime error|busy|rate limit/i.test(remarkText);
+              if (hasRemarkError) {
+                hadTimeout = hadTimeout || /timeout|timed out/i.test(remarkText);
+                continue;
+              }
+              if (directJson && Array.isArray(directJson.elements)) {
+                overpassSucceeded = true;
+                parsed = parseOverpassElements(directJson.elements, lat, lng, radius, lang, query);
+                if (parsed.length > 0) {
+                  break;
+                }
+              }
+            } else if (directRes.status === 504 || directRes.status === 408 || directRes.status === 429) {
+              hadTimeout = true;
+            }
+          } catch (mirrorErr) {
+            if (
+              mirrorErr instanceof DOMException &&
+              (mirrorErr.name === "TimeoutError" || mirrorErr.name === "AbortError")
+            ) {
+              hadTimeout = true;
             }
           }
-        } catch {
-          // Fall back to server-side OpenStreetMap search
         }
 
-        // 2. Fallback to same-origin OpenStreetMap search if Overpass returned empty or timed out
+        // 2. Fallback to same-origin server endpoint (Overpass mirrors + Nominatim) if client Overpass mirrors failed or returned 0
         if (parsed.length === 0) {
-          const proxyRes = await fetch("/api/mosques/nearby", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              latitude: lat,
-              longitude: lng,
-              radiusMeters: radius,
-              textQuery: query.trim() || undefined,
-              languageCode: lang,
-            }),
-          });
-          const proxyJson = (await proxyRes.json().catch(() => ({}))) as {
-            mosques?: MosquePlace[];
-            error?: string;
-          };
+          try {
+            const proxyRes = await fetch("/api/mosques/nearby", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                latitude: lat,
+                longitude: lng,
+                radiusMeters: radius,
+                textQuery: query.trim() || undefined,
+                languageCode: lang,
+              }),
+              signal: AbortSignal.timeout(28000),
+            });
+            const proxyJson = (await proxyRes.json().catch(() => ({}))) as {
+              mosques?: MosquePlace[];
+              error?: string;
+              code?: string;
+            };
 
-          if (!proxyRes.ok) {
-            throw new Error(
-              proxyJson.error ||
-                t(
-                  "تعذر الاتصال بخدمة OpenStreetMap حالياً. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.",
-                  "Could not reach OpenStreetMap right now. Please check your connection and try again."
-                )
-            );
+            if (!proxyRes.ok) {
+              if (proxyRes.status === 504 || proxyJson.code === "OSM_TIMEOUT") {
+                hadTimeout = true;
+              }
+              if (!overpassSucceeded) {
+                throw new Error(
+                  hadTimeout
+                    ? t(
+                        "انتهت مهلة الاتصال بخوادم Overpass (استغرق الخادم وقتاً طويلاً للرد). يرجى إعادة المحاولة.",
+                        "Overpass servers timed out while responding. Please try again."
+                      )
+                    : t(
+                        "تعذر الاتصال بخوادم البحث عن المساجد حالياً. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.",
+                        "Could not reach mosque search servers right now. Please check your connection and try again."
+                      )
+                );
+              }
+            } else {
+              overpassSucceeded = true;
+              parsed = proxyJson.mosques ?? [];
+            }
+          } catch (proxyErr) {
+            if (
+              proxyErr instanceof DOMException &&
+              (proxyErr.name === "TimeoutError" || proxyErr.name === "AbortError")
+            ) {
+              hadTimeout = true;
+            }
+            if (!overpassSucceeded) {
+              throw proxyErr;
+            }
           }
-
-          parsed = proxyJson.mosques ?? [];
         }
 
         openPopupIdRef.current = null;
         shouldFitBoundsRef.current = true;
         setMosques(parsed);
         setSelectedMosque(parsed[0] ?? null);
+        setFetchOutcome(parsed.length > 0 ? "success" : "empty");
       } catch (err) {
+        const isTimedOut =
+          hadTimeout ||
+          (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError"));
+        setMosques([]);
+        setSelectedMosque(null);
+        setFetchOutcome(isTimedOut ? "timeout" : "error");
         setErrorMsg(
           !navigator.onLine
             ? t(
                 "انقطع الاتصال بالإنترنت. يرجى التحقق من الشبكة والمحاولة مجدداً.",
                 "Internet connection lost. Please check your network and retry."
               )
+            : isTimedOut
+            ? t(
+                "بطء أو انقطاع في استجابة خوادم Overpass API. يرجى إعادة المحاولة.",
+                "Overpass API servers were too slow to respond. Please retry."
+              )
             : err instanceof Error
             ? err.message
             : t(
-                "تعذر جلب المساجد القريبة من OpenStreetMap.",
-                "Failed to fetch nearby mosques from OpenStreetMap."
+                "تعذر جلب المساجد القريبة من خوادم الخرائط. يرجى إعادة المحاولة.",
+                "Failed to fetch nearby mosques from map servers. Please retry."
               )
         );
       } finally {
@@ -709,6 +785,11 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
     [searchCenter.lat, searchCenter.lng]
   );
 
+  const deviceMapsUrl = useMemo(
+    () => `https://www.google.com/maps/search/?api=1&query=${searchCenter.lat},${searchCenter.lng}`,
+    [searchCenter.lat, searchCenter.lng]
+  );
+
   if (!open) return null;
 
   return (
@@ -900,10 +981,45 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
                 <Loader2 className="w-5 h-5 animate-spin text-[#14532D]" />
                 <span>
                   {t(
-                    "جاري الاستعلام عن المساجد القريبة عبر Overpass API...",
-                    "Querying nearby mosques via Overpass API..."
+                    "جاري الاستعلام عن المساجد القريبة عبر خوادم Overpass API...",
+                    "Querying nearby mosques via Overpass API mirrors..."
                   )}
                 </span>
+              </div>
+            ) : fetchOutcome === "timeout" || fetchOutcome === "error" || (errorMsg && mosques.length === 0) ? (
+              <div className="p-8 text-center space-y-3 text-xs text-[#78716C] dark:text-[#A8A29E]">
+                <p className="text-amber-800 dark:text-amber-300 font-medium leading-relaxed">
+                  {errorMsg ||
+                    (fetchOutcome === "timeout"
+                      ? t(
+                          "انتهت مهلة الاتصال بخوادم الخرائط بسبب بطء الاستجابة. يرجى إعادة المحاولة.",
+                          "Map servers timed out due to slow response. Please retry."
+                        )
+                      : t(
+                          "تعذر الاتصال بخوادم البحث عن المساجد حالياً. يرجى إعادة المحاولة.",
+                          "Failed to connect to mosque search servers. Please retry."
+                        ))}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void fetchMosques(searchCenter.lat, searchCenter.lng, radiusMeters, textQuery)
+                    }
+                    className="px-3.5 py-1.5 rounded-lg bg-[#14532D] text-[#FBF9F5] dark:bg-[#10B981] dark:text-[#052E16] font-semibold cursor-pointer"
+                  >
+                    {t("إعادة المحاولة", "Retry")}
+                  </button>
+                  <a
+                    href={deviceMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-[#14532D] dark:text-[#6EE7B7] font-semibold underline"
+                  >
+                    {t("فتح البحث في خرائط الجهاز", "Open search in device Maps")}
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
               </div>
             ) : mosques.length === 0 ? (
               <div className="p-8 text-center space-y-3 text-xs text-[#78716C] dark:text-[#A8A29E]">
@@ -913,15 +1029,26 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
                     "No mapped mosques found within this radius. Try expanding the radius to 5 km or 10 km."
                   )}
                 </p>
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=mosque@${searchCenter.lat},${searchCenter.lng}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-[#14532D] dark:text-[#6EE7B7] font-semibold underline"
-                >
-                  {t("فتح البحث في خرائط الجهاز", "Open search in device Maps")}
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void fetchMosques(searchCenter.lat, searchCenter.lng, radiusMeters, textQuery)
+                    }
+                    className="px-3 py-1.5 rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] text-[#1C1917] dark:text-[#F2EFE9] font-medium hover:bg-[#F3EFE6] dark:hover:bg-[#1B221F] cursor-pointer"
+                  >
+                    {t("إعادة البحث", "Search Again")}
+                  </button>
+                  <a
+                    href={deviceMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-[#14532D] dark:text-[#6EE7B7] font-semibold underline"
+                  >
+                    {t("فتح البحث في خرائط الجهاز", "Open search in device Maps")}
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
               </div>
             ) : (
               mosques.map((mosque, index) => {

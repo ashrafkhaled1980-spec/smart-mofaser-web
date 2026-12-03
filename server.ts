@@ -1606,7 +1606,7 @@ async function startServer() {
     }
   });
 
-  // 4f. Nearby Mosques via OpenStreetMap Overpass API (zero API keys required)
+  // 4f. Nearby Mosques via OpenStreetMap Overpass API Mirrors + Nominatim Fallback (zero API keys required)
   app.post("/api/mosques/nearby", async (req: Request, res: Response) => {
     const { latitude, longitude, radiusMeters, textQuery, languageCode } = req.body as {
       latitude?: number;
@@ -1632,6 +1632,212 @@ async function startServer() {
     if (cached && cached.expiresAt > Date.now()) {
       res.json({ mosques: cached.mosques, source: "osm-cache" });
       return;
+    }
+
+    const OVERPASS_MIRRORS = [
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter",
+    ];
+
+    interface OverpassElement {
+      type?: string;
+      id?: number;
+      lat?: number;
+      lon?: number;
+      center?: { lat?: number; lon?: number };
+      tags?: Record<string, string>;
+    }
+
+    interface CandidateMosque {
+      id: string;
+      name: string;
+      hasExplicitName: boolean;
+      address: string;
+      latitude: number;
+      longitude: number;
+      distanceMeters: number;
+      osmUri: string;
+      directionsUri: string;
+    }
+
+    const mosqueKeywordRegex = /(مسجد|جامع|مصلى|mosque|masjid|jami|camii|cami)/i;
+
+    const finalizeMosques = (candidates: CandidateMosque[]) => {
+      candidates.sort((a, b) => {
+        if (a.hasExplicitName !== b.hasExplicitName) return a.hasExplicitName ? -1 : 1;
+        return a.distanceMeters - b.distanceMeters;
+      });
+      const deduped: CandidateMosque[] = [];
+      for (const cand of candidates) {
+        const isDup = deduped.some((existing) => {
+          const gap = haversineMeters(existing.latitude, existing.longitude, cand.latitude, cand.longitude);
+          if (gap < 35) return true;
+          if (gap < 120 && existing.name.toLowerCase() === cand.name.toLowerCase()) return true;
+          return false;
+        });
+        if (!isDup) deduped.push(cand);
+      }
+      return deduped
+        .sort((a, b) => a.distanceMeters - b.distanceMeters)
+        .map(({ hasExplicitName: _ignored, ...rest }) => rest);
+    };
+
+    const overpassQuery = `[out:json][timeout:18];
+(
+  node["amenity"="place_of_worship"]["religion"="muslim"](around:${radius},${lat},${lng});
+  way["amenity"="place_of_worship"]["religion"="muslim"](around:${radius},${lat},${lng});
+  relation["amenity"="place_of_worship"]["religion"="muslim"](around:${radius},${lat},${lng});
+  node["building"="mosque"](around:${radius},${lat},${lng});
+  way["building"="mosque"](around:${radius},${lat},${lng});
+  relation["building"="mosque"](around:${radius},${lat},${lng});
+  node["historic"="mosque"](around:${radius},${lat},${lng});
+  way["historic"="mosque"](around:${radius},${lat},${lng});
+  relation["historic"="mosque"](around:${radius},${lat},${lng});
+  node["amenity"="place_of_worship"]["name"~"مسجد|جامع|مصلى|Mosque|Masjid|Jami|Camii|Cami",i](around:${radius},${lat},${lng});
+  way["amenity"="place_of_worship"]["name"~"مسجد|جامع|مصلى|Mosque|Masjid|Jami|Camii|Cami",i](around:${radius},${lat},${lng});
+  relation["amenity"="place_of_worship"]["name"~"مسجد|جامع|مصلى|Mosque|Masjid|Jami|Camii|Cami",i](around:${radius},${lat},${lng});
+);
+out center tags 180;`;
+
+    let overpassSucceeded = false;
+    let hadTimeout = false;
+    let lastError = "Failed to query OpenStreetMap.";
+
+    const queryOverpassMirror = async (
+      mirrorUrl: string
+    ): Promise<{ mosques: Omit<CandidateMosque, "hasExplicitName">[]; emptyValid: boolean }> => {
+      const upRes = await fetch(mirrorUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+          "User-Agent": "MuadhinMushafApp/1.0 (+https://openstreetmap.org)",
+        },
+        body: new URLSearchParams({ data: overpassQuery }).toString(),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!upRes.ok) {
+        if (upRes.status === 504 || upRes.status === 408 || upRes.status === 429) hadTimeout = true;
+        throw new Error(`Overpass HTTP ${upRes.status}`);
+      }
+      const json = (await upRes.json().catch(() => null)) as {
+        elements?: OverpassElement[];
+        remark?: string;
+      } | null;
+      const remarkText = typeof json?.remark === "string" ? json.remark : "";
+      if (remarkText && /timeout|timed out|runtime error|busy|rate limit/i.test(remarkText)) {
+        if (/timeout|timed out/i.test(remarkText)) hadTimeout = true;
+        throw new Error(remarkText);
+      }
+      if (!json || !Array.isArray(json.elements)) {
+        throw new Error("Invalid Overpass response format.");
+      }
+
+      overpassSucceeded = true;
+      const ovCandidates: CandidateMosque[] = [];
+      const seenOv = new Set<string>();
+      for (let idx = 0; idx < json.elements.length; idx++) {
+        const el = json.elements[idx];
+        const pLat = typeof el.lat === "number" ? el.lat : el.center?.lat;
+        const pLng = typeof el.lon === "number" ? el.lon : el.center?.lon;
+        if (typeof pLat !== "number" || typeof pLng !== "number") continue;
+
+        const id = `${el.type || "osm"}-${el.id || idx}`;
+        if (seenOv.has(id)) continue;
+        seenOv.add(id);
+
+        const tags = el.tags || {};
+        const religion = tags["religion"]?.trim().toLowerCase();
+        if (religion && religion !== "muslim") continue;
+
+        const distanceMeters = haversineMeters(lat, lng, pLat, pLng);
+        if (distanceMeters > radius) continue;
+
+        const rawName = (
+          langCode === "en"
+            ? tags["name:en"] || tags.name || tags["name:ar"]
+            : tags["name:ar"] || tags.name || tags["name:en"]
+        )?.trim();
+
+        const addressParts = [
+          tags["addr:full"],
+          tags["addr:street"],
+          tags["addr:suburb"] || tags["addr:district"] || tags["addr:neighbourhood"],
+          tags["addr:city"],
+        ].filter((part): part is string => Boolean(part && part.trim()));
+        const address = Array.from(new Set(addressParts)).join(langCode === "en" ? ", " : "، ");
+
+        const hasExplicitName = Boolean(rawName);
+        const streetHint = tags["addr:street"]?.trim();
+        const name =
+          rawName ||
+          (streetHint
+            ? langCode === "en"
+              ? `Mosque (${streetHint})`
+              : `مسجد (${streetHint})`
+            : langCode === "en"
+            ? "Mosque (OpenStreetMap)"
+            : "مسجد (OpenStreetMap)");
+
+        if (trimmedQuery) {
+          const haystack = `${name} ${tags["name:ar"] || ""} ${tags["name:en"] || ""} ${address}`.toLowerCase();
+          if (!haystack.includes(trimmedQuery)) continue;
+        }
+
+        ovCandidates.push({
+          id,
+          name,
+          hasExplicitName,
+          address,
+          latitude: pLat,
+          longitude: pLng,
+          distanceMeters,
+          osmUri: `https://www.openstreetmap.org/?mlat=${pLat}&mlon=${pLng}#map=18/${pLat}/${pLng}`,
+          directionsUri: `https://www.google.com/maps/dir/?api=1&destination=${pLat},${pLng}`,
+        });
+      }
+
+      const mosques = finalizeMosques(ovCandidates);
+      if (mosques.length === 0) {
+        return { mosques: [], emptyValid: true };
+      }
+      return { mosques, emptyValid: false };
+    };
+
+    try {
+      const firstWithResults = await Promise.any(
+        OVERPASS_MIRRORS.map(async (mirrorUrl) => {
+          try {
+            const result = await queryOverpassMirror(mirrorUrl);
+            if (result.mosques.length === 0) {
+              throw new Error("EMPTY_OVERPASS_MIRROR");
+            }
+            return result.mosques;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            const name = err instanceof Error ? err.name : "";
+            if (name === "TimeoutError" || name === "AbortError" || msg.toLowerCase().includes("timeout")) {
+              hadTimeout = true;
+            }
+            if (msg !== "EMPTY_OVERPASS_MIRROR") {
+              lastError = msg || "Overpass request failed.";
+            }
+            throw err;
+          }
+        })
+      );
+
+      if (firstWithResults.length > 0) {
+        overpassMosquesCache.set(cacheKey, {
+          mosques: firstWithResults,
+          expiresAt: Date.now() + 10 * 60 * 1000,
+        });
+        res.json({ mosques: firstWithResults, source: "overpass-mirror" });
+        return;
+      }
+    } catch {
+      // All Overpass mirrors failed or returned 0; proceed to Nominatim fallback below
     }
 
     interface NominatimResultItem {
@@ -1664,12 +1870,13 @@ async function startServer() {
       )}&viewbox=${viewbox}&bounded=1&limit=${limit}&extratags=1&namedetails=1`;
       const upstream = await fetch(url, {
         headers: {
-          "User-Agent": "NoorMushafMuadhin/1.0 (OpenStreetMap Mosque Finder)",
+          "User-Agent": "MuadhinMushafApp/1.0 (OpenStreetMap Mosque Finder)",
           "Accept-Language": langCode === "en" ? "en,ar" : "ar,en",
         },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(10000),
       });
       if (!upstream.ok) {
+        if (upstream.status === 504 || upstream.status === 408) hadTimeout = true;
         throw new Error(`Nominatim HTTP ${upstream.status}`);
       }
       const data = (await upstream.json().catch(() => [])) as unknown;
@@ -1677,8 +1884,7 @@ async function startServer() {
     };
 
     const rawItems: NominatimResultItem[] = [];
-    let networkSuccess = false;
-    let lastError = "Failed to query OpenStreetMap.";
+    let nominatimSuccess = false;
 
     try {
       const fullVb = buildViewbox(lat, lng, radius);
@@ -1689,7 +1895,7 @@ async function startServer() {
           queryNominatim("[amenity=place_of_worship]", fullVb, 50).catch(() => [] as NominatimResultItem[]),
         ]);
         rawItems.push(...byName, ...byPow);
-        networkSuccess = true;
+        nominatimSuccess = true;
       } else {
         const countLikelyMosques = (items: NominatimResultItem[]) =>
           items.filter((it) => {
@@ -1702,14 +1908,12 @@ async function startServer() {
             return /(مسجد|جامع|مصلى|mosque|masjid|jami|camii|cami)/i.test(n);
           }).length;
 
-        // 1. Inner neighborhood box (<= 800m) ensures immediate mosques next to user are never crowded out by 50-item cap
         const innerRadius = Math.min(radius, 800);
         const innerVb = buildViewbox(lat, lng, innerRadius);
         const innerItems = await queryNominatim("[amenity=place_of_worship]", innerVb, 50);
         rawItems.push(...innerItems);
-        networkSuccess = true;
+        nominatimSuccess = true;
 
-        // 2. Full requested radius box if larger than 800m
         if (radius > 800) {
           await new Promise((r) => setTimeout(r, 250));
           const outerItems = await queryNominatim("[amenity=place_of_worship]", fullVb, 50).catch(
@@ -1718,7 +1922,6 @@ async function startServer() {
           rawItems.push(...outerItems);
         }
 
-        // 3. In areas where general place_of_worship hits cap (e.g. many churches/shrines) or few mosques are tagged, query building=mosque and "mosque" bounded to viewbox
         if (countLikelyMosques(rawItems) < 6) {
           await new Promise((r) => setTimeout(r, 250));
           const bldgItems = await queryNominatim("[building=mosque]", fullVb, 40).catch(
@@ -1736,29 +1939,20 @@ async function startServer() {
         }
       }
     } catch (err) {
-      lastError = err instanceof Error ? err.message : "OpenStreetMap request failed.";
+      const msg = err instanceof Error ? err.message : String(err);
+      const name = err instanceof Error ? err.name : "";
+      if (name === "TimeoutError" || name === "AbortError" || msg.toLowerCase().includes("timeout")) {
+        hadTimeout = true;
+      }
+      lastError = msg || "OpenStreetMap request failed.";
     }
 
-    if (!networkSuccess && rawItems.length === 0) {
-      res.status(502).json({
+    if (!overpassSucceeded && !nominatimSuccess && rawItems.length === 0) {
+      res.status(hadTimeout ? 504 : 502).json({
         error: lastError,
-        code: "OSM_UNAVAILABLE",
+        code: hadTimeout ? "OSM_TIMEOUT" : "OSM_UNAVAILABLE",
       });
       return;
-    }
-
-    const mosqueKeywordRegex = /(مسجد|جامع|مصلى|mosque|masjid|jami|camii|cami)/i;
-
-    interface CandidateMosque {
-      id: string;
-      name: string;
-      hasExplicitName: boolean;
-      address: string;
-      latitude: number;
-      longitude: number;
-      distanceMeters: number;
-      osmUri: string;
-      directionsUri: string;
     }
 
     const candidates: CandidateMosque[] = [];
@@ -1789,7 +1983,6 @@ async function startServer() {
           : nd["name:ar"] || item.name || nd.name || nd["name:en"]
       )?.trim();
 
-      // Exclude non-Muslim places of worship
       if (religion && religion !== "muslim") continue;
       if (!religion && !isBuildingMosque) {
         if (!isPlaceOfWorship || !rawName || !mosqueKeywordRegex.test(rawName)) {
@@ -1836,26 +2029,7 @@ async function startServer() {
       });
     }
 
-    // Deduplicate overlapping node/way OSM elements (preferring explicitly named ones)
-    candidates.sort((a, b) => {
-      if (a.hasExplicitName !== b.hasExplicitName) return a.hasExplicitName ? -1 : 1;
-      return a.distanceMeters - b.distanceMeters;
-    });
-
-    const deduped: CandidateMosque[] = [];
-    for (const cand of candidates) {
-      const isDup = deduped.some((existing) => {
-        const gap = haversineMeters(existing.latitude, existing.longitude, cand.latitude, cand.longitude);
-        if (gap < 35) return true;
-        if (gap < 120 && existing.name.toLowerCase() === cand.name.toLowerCase()) return true;
-        return false;
-      });
-      if (!isDup) deduped.push(cand);
-    }
-
-    const mosques = deduped
-      .sort((a, b) => a.distanceMeters - b.distanceMeters)
-      .map(({ hasExplicitName: _ignored, ...rest }) => rest);
+    const mosques = finalizeMosques(candidates);
 
     if (mosques.length > 0) {
       overpassMosquesCache.set(cacheKey, {
