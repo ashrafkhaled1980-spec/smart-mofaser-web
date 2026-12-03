@@ -11,6 +11,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import { Capacitor } from "@capacitor/core";
 import type { LocationSource, MosquePlace } from "../types/islamic";
 import { detectAutoLocation, reverseGeocodeCity } from "../utils/autoLocation";
 import { useLanguage } from "../utils/i18n";
@@ -46,12 +47,55 @@ interface OverpassElement {
   tags?: Record<string, string>;
 }
 
+interface PhotonFeature {
+  properties?: {
+    osm_type?: string;
+    osm_id?: number;
+    osm_key?: string;
+    osm_value?: string;
+    name?: string;
+    street?: string;
+    district?: string;
+    locality?: string;
+    city?: string;
+    state?: string;
+  };
+  geometry?: {
+    coordinates?: [number, number];
+  };
+}
+
 const OVERPASS_MIRRORS = [
   "https://overpass-api.de/api/interpreter",
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
 ];
+
+const MOSQUE_KEYWORD_RE = /(مسجد|جامع|مصلى|mosque|masjid|jami|camii|cami|prayer)/i;
+const NON_MUSLIM_PLACE_RE = /(كنيسة|دير|معبد|كاتدرائية|church|cathedral|chapel|synagogue|temple|pagoda|gurdwara)/i;
+
+function createTimeoutSignal(timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => {
+    try {
+      controller.abort(new DOMException("TimeoutError", "TimeoutError"));
+    } catch {
+      controller.abort();
+    }
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup: () => window.clearTimeout(timer),
+  };
+}
+
+function isTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = "name" in err ? String((err as { name?: unknown }).name || "") : "";
+  const message = "message" in err ? String((err as { message?: unknown }).message || "") : "";
+  return name === "TimeoutError" || name === "AbortError" || /timeout|timed out/i.test(message);
+}
 
 function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371000;
@@ -180,6 +224,170 @@ function parseOverpassElements(
   return deduped
     .sort((a, b) => a.distanceMeters - b.distanceMeters)
     .map(({ hasExplicitName: _ignored, ...rest }) => rest);
+}
+
+async function fetchMosquesFromPhoton(
+  lat: number,
+  lng: number,
+  radiusMeters: number,
+  lang: "ar" | "en",
+  textQuery: string
+): Promise<{ mosques: MosquePlace[]; succeeded: boolean; timedOut: boolean }> {
+  const q = textQuery.trim();
+  const qLower = q.toLowerCase();
+  const dLat = radiusMeters / 111320;
+  const dLon = radiusMeters / (111320 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+  const bbox = `${(lng - dLon).toFixed(5)},${(lat - dLat).toFixed(5)},${(lng + dLon).toFixed(5)},${(lat + dLat).toFixed(5)}`;
+
+  const collected: PhotonFeature[] = [];
+  let succeeded = false;
+  let timedOut = false;
+
+  const queryPhoton = async (term: string, useBbox: boolean, osmTag?: string): Promise<PhotonFeature[]> => {
+    const { signal, cleanup } = createTimeoutSignal(9000);
+    try {
+      const params = new URLSearchParams({
+        q: term,
+        lat: String(lat),
+        lon: String(lng),
+        limit: "45",
+      });
+      if (useBbox) params.set("bbox", bbox);
+      if (osmTag) params.set("osm_tag", osmTag);
+      const res = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, { signal });
+      if (!res.ok) {
+        if (res.status === 504 || res.status === 408 || res.status === 429) timedOut = true;
+        return [];
+      }
+      const json = (await res.json().catch(() => null)) as { features?: PhotonFeature[] } | null;
+      if (json && Array.isArray(json.features)) {
+        succeeded = true;
+        return json.features;
+      }
+      return [];
+    } catch (err) {
+      if (isTimeoutError(err)) timedOut = true;
+      return [];
+    } finally {
+      cleanup();
+    }
+  };
+
+  if (q) {
+    collected.push(...(await queryPhoton(q, true, "amenity:place_of_worship")));
+    if (collected.length === 0) {
+      await new Promise((r) => window.setTimeout(r, 140));
+      collected.push(...(await queryPhoton(q, false, "amenity:place_of_worship")));
+    }
+  } else {
+    const terms = lang === "en" ? ["mosque", "مسجد", "masjid"] : ["مسجد", "mosque", "جامع"];
+    for (let i = 0; i < terms.length; i++) {
+      if (i > 0) await new Promise((r) => window.setTimeout(r, 150));
+      const batch = await queryPhoton(terms[i], true, "amenity:place_of_worship");
+      collected.push(...batch);
+      if (collected.length >= 18) break;
+    }
+    if (collected.length < 4) {
+      await new Promise((r) => window.setTimeout(r, 150));
+      collected.push(...(await queryPhoton(lang === "en" ? "mosque" : "مسجد", false, "amenity:place_of_worship")));
+    }
+  }
+
+  interface Candidate extends MosquePlace {
+    hasExplicitName: boolean;
+  }
+
+  const candidates: Candidate[] = [];
+  const seenIds = new Set<string>();
+
+  for (let idx = 0; idx < collected.length; idx++) {
+    const feat = collected[idx];
+    const coords = feat.geometry?.coordinates;
+    if (!coords || coords.length < 2) continue;
+    const pLng = Number(coords[0]);
+    const pLat = Number(coords[1]);
+    if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) continue;
+
+    const props = feat.properties || {};
+    const id =
+      props.osm_type && props.osm_id
+        ? `photon-${props.osm_type}-${props.osm_id}`
+        : `photon-${idx}-${pLat.toFixed(5)}-${pLng.toFixed(5)}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const isPlaceOfWorship =
+      (props.osm_key === "amenity" && props.osm_value === "place_of_worship") ||
+      (props.osm_key === "building" && props.osm_value === "mosque");
+    if (!isPlaceOfWorship) continue;
+
+    const distanceMeters = haversineMeters(lat, lng, pLat, pLng);
+    if (distanceMeters > radiusMeters) continue;
+
+    const rawName = props.name?.trim();
+    if (rawName && NON_MUSLIM_PLACE_RE.test(rawName) && !MOSQUE_KEYWORD_RE.test(rawName)) {
+      continue;
+    }
+
+    const addressParts = [
+      props.street,
+      props.district || props.locality,
+      props.city || props.state,
+    ].filter((part): part is string => Boolean(part && part.trim()));
+    const address = Array.from(new Set(addressParts)).join(lang === "en" ? ", " : "، ");
+
+    const hasExplicitName = Boolean(rawName);
+    const name =
+      rawName ||
+      (props.street?.trim()
+        ? lang === "en"
+          ? `Mosque (${props.street.trim()})`
+          : `مسجد (${props.street.trim()})`
+        : lang === "en"
+        ? "Mosque (OpenStreetMap)"
+        : "مسجد (OpenStreetMap)");
+
+    if (qLower) {
+      const haystack = `${name} ${address}`.toLowerCase();
+      if (!haystack.includes(qLower)) continue;
+    }
+
+    candidates.push({
+      id,
+      name,
+      hasExplicitName,
+      address,
+      latitude: pLat,
+      longitude: pLng,
+      distanceMeters,
+      osmUri: `https://www.openstreetmap.org/?mlat=${pLat}&mlon=${pLng}#map=18/${pLat}/${pLng}`,
+      directionsUri: `https://www.google.com/maps/dir/?api=1&destination=${pLat},${pLng}`,
+    });
+  }
+
+  candidates.sort((a, b) => {
+    if (a.hasExplicitName !== b.hasExplicitName) return a.hasExplicitName ? -1 : 1;
+    return a.distanceMeters - b.distanceMeters;
+  });
+
+  const deduped: Candidate[] = [];
+  for (const cand of candidates) {
+    const isDup = deduped.some((existing) => {
+      const gap = haversineMeters(existing.latitude, existing.longitude, cand.latitude, cand.longitude);
+      if (gap < 35) return true;
+      if (gap < 120 && existing.name.toLowerCase() === cand.name.toLowerCase()) return true;
+      return false;
+    });
+    if (!isDup) deduped.push(cand);
+  }
+
+  return {
+    mosques: deduped
+      .sort((a, b) => a.distanceMeters - b.distanceMeters)
+      .map(({ hasExplicitName: _ignored, ...rest }) => rest),
+    succeeded,
+    timedOut,
+  };
 }
 
 function createUserLocationIcon(): L.DivIcon {
@@ -409,57 +617,70 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
       setFetchOutcome("idle");
 
       let hadTimeout = false;
+      const isNativeApp = Capacitor.isNativePlatform();
 
       try {
         let parsed: MosquePlace[] = [];
-        let overpassSucceeded = false;
+        let anyProviderSucceeded = false;
 
-        // 1. Try Overpass API across multiple global mirrors with generous timeout (zero API keys)
+        // 1. Race Overpass API mirrors concurrently with WebView-safe timeouts (zero API keys)
         const overpassQuery = buildOverpassQuery(lat, lng, radius);
-        for (const mirrorUrl of OVERPASS_MIRRORS) {
-          try {
-            const directRes = await fetch(mirrorUrl, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-              },
-              body: new URLSearchParams({ data: overpassQuery }).toString(),
-              signal: AbortSignal.timeout(13000),
-            });
-            if (directRes.ok) {
-              const directJson = (await directRes.json().catch(() => null)) as {
-                elements?: OverpassElement[];
-                remark?: string;
-              } | null;
-              const remarkText = typeof directJson?.remark === "string" ? directJson.remark : "";
-              const hasRemarkError =
-                remarkText.length > 0 && /timeout|timed out|runtime error|busy|rate limit/i.test(remarkText);
-              if (hasRemarkError) {
-                hadTimeout = hadTimeout || /timeout|timed out/i.test(remarkText);
-                continue;
-              }
-              if (directJson && Array.isArray(directJson.elements)) {
-                overpassSucceeded = true;
-                parsed = parseOverpassElements(directJson.elements, lat, lng, radius, lang, query);
-                if (parsed.length > 0) {
-                  break;
+        try {
+          parsed = await Promise.any(
+            OVERPASS_MIRRORS.map(async (mirrorUrl) => {
+              const { signal, cleanup } = createTimeoutSignal(13000);
+              try {
+                const directRes = await fetch(mirrorUrl, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                  },
+                  body: new URLSearchParams({ data: overpassQuery }).toString(),
+                  signal,
+                });
+                if (!directRes.ok) {
+                  if (directRes.status === 504 || directRes.status === 408 || directRes.status === 429) {
+                    hadTimeout = true;
+                  }
+                  throw new Error(`Overpass HTTP ${directRes.status}`);
                 }
+                const directJson = (await directRes.json().catch(() => null)) as {
+                  elements?: OverpassElement[];
+                  remark?: string;
+                } | null;
+                const remarkText = typeof directJson?.remark === "string" ? directJson.remark : "";
+                const hasRemarkError =
+                  remarkText.length > 0 && /timeout|timed out|runtime error|busy|rate limit/i.test(remarkText);
+                if (hasRemarkError) {
+                  if (/timeout|timed out/i.test(remarkText)) hadTimeout = true;
+                  throw new Error(remarkText);
+                }
+                if (!directJson || !Array.isArray(directJson.elements)) {
+                  throw new Error("Invalid Overpass JSON");
+                }
+                anyProviderSucceeded = true;
+                const items = parseOverpassElements(directJson.elements, lat, lng, radius, lang, query);
+                if (items.length === 0) {
+                  throw new Error("EMPTY_OVERPASS_MIRROR");
+                }
+                return items;
+              } catch (mirrorErr) {
+                if (isTimeoutError(mirrorErr)) {
+                  hadTimeout = true;
+                }
+                throw mirrorErr;
+              } finally {
+                cleanup();
               }
-            } else if (directRes.status === 504 || directRes.status === 408 || directRes.status === 429) {
-              hadTimeout = true;
-            }
-          } catch (mirrorErr) {
-            if (
-              mirrorErr instanceof DOMException &&
-              (mirrorErr.name === "TimeoutError" || mirrorErr.name === "AbortError")
-            ) {
-              hadTimeout = true;
-            }
-          }
+            })
+          );
+        } catch {
+          // Overpass mirrors returned 0 or timed out/failed; proceed to fallbacks below
         }
 
-        // 2. Fallback to same-origin server endpoint (Overpass mirrors + Nominatim) if client Overpass mirrors failed or returned 0
-        if (parsed.length === 0) {
+        // 2. On Web (not inside standalone APK), try same-origin Express backend (Overpass + Nominatim)
+        if (parsed.length === 0 && !isNativeApp) {
+          const { signal, cleanup } = createTimeoutSignal(25000);
           try {
             const proxyRes = await fetch("/api/mosques/nearby", {
               method: "POST",
@@ -471,7 +692,7 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
                 textQuery: query.trim() || undefined,
                 languageCode: lang,
               }),
-              signal: AbortSignal.timeout(28000),
+              signal,
             });
             const proxyJson = (await proxyRes.json().catch(() => ({}))) as {
               mosques?: MosquePlace[];
@@ -479,38 +700,45 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
               code?: string;
             };
 
-            if (!proxyRes.ok) {
-              if (proxyRes.status === 504 || proxyJson.code === "OSM_TIMEOUT") {
-                hadTimeout = true;
-              }
-              if (!overpassSucceeded) {
-                throw new Error(
-                  hadTimeout
-                    ? t(
-                        "انتهت مهلة الاتصال بخوادم Overpass (استغرق الخادم وقتاً طويلاً للرد). يرجى إعادة المحاولة.",
-                        "Overpass servers timed out while responding. Please try again."
-                      )
-                    : t(
-                        "تعذر الاتصال بخوادم البحث عن المساجد حالياً. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.",
-                        "Could not reach mosque search servers right now. Please check your connection and try again."
-                      )
-                );
-              }
-            } else {
-              overpassSucceeded = true;
-              parsed = proxyJson.mosques ?? [];
-            }
-          } catch (proxyErr) {
-            if (
-              proxyErr instanceof DOMException &&
-              (proxyErr.name === "TimeoutError" || proxyErr.name === "AbortError")
-            ) {
+            if (proxyRes.ok && Array.isArray(proxyJson.mosques)) {
+              anyProviderSucceeded = true;
+              parsed = proxyJson.mosques;
+            } else if (proxyRes.status === 504 || proxyJson.code === "OSM_TIMEOUT") {
               hadTimeout = true;
             }
-            if (!overpassSucceeded) {
-              throw proxyErr;
+          } catch (proxyErr) {
+            if (isTimeoutError(proxyErr)) {
+              hadTimeout = true;
             }
+          } finally {
+            cleanup();
           }
+        }
+
+        // 3. Direct client-side OpenStreetMap Photon fallback (essential for Capacitor Android APK where /api/* does not exist, and backup on Web)
+        if (parsed.length === 0) {
+          const photonRes = await fetchMosquesFromPhoton(lat, lng, radius, lang, query);
+          if (photonRes.timedOut) hadTimeout = true;
+          if (photonRes.succeeded) {
+            anyProviderSucceeded = true;
+          }
+          if (photonRes.mosques.length > 0) {
+            parsed = photonRes.mosques;
+          }
+        }
+
+        if (parsed.length === 0 && !anyProviderSucceeded) {
+          throw new Error(
+            hadTimeout
+              ? t(
+                  "انتهت مهلة الاتصال بخوادم الخرائط بسبب بطء الاستجابة. يرجى إعادة المحاولة.",
+                  "Map search servers timed out while responding. Please try again."
+                )
+              : t(
+                  "تعذر الاتصال بخوادم البحث عن المساجد حالياً. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.",
+                  "Could not reach mosque search servers right now. Please check your connection and try again."
+                )
+          );
         }
 
         openPopupIdRef.current = null;
@@ -519,9 +747,7 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
         setSelectedMosque(parsed[0] ?? null);
         setFetchOutcome(parsed.length > 0 ? "success" : "empty");
       } catch (err) {
-        const isTimedOut =
-          hadTimeout ||
-          (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError"));
+        const isTimedOut = hadTimeout || isTimeoutError(err);
         setMosques([]);
         setSelectedMosque(null);
         setFetchOutcome(isTimedOut ? "timeout" : "error");
@@ -533,8 +759,8 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
               )
             : isTimedOut
             ? t(
-                "بطء أو انقطاع في استجابة خوادم Overpass API. يرجى إعادة المحاولة.",
-                "Overpass API servers were too slow to respond. Please retry."
+                "بطء أو انقطاع في استجابة خوادم البحث عن المساجد. يرجى إعادة المحاولة.",
+                "Mosque search servers were too slow to respond. Please retry."
               )
             : err instanceof Error
             ? err.message
@@ -785,10 +1011,14 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
     [searchCenter.lat, searchCenter.lng]
   );
 
-  const deviceMapsUrl = useMemo(
-    () => `https://www.google.com/maps/search/?api=1&query=${searchCenter.lat},${searchCenter.lng}`,
-    [searchCenter.lat, searchCenter.lng]
-  );
+  const deviceMapsUrl = useMemo(() => {
+    const qTerm = textQuery.trim()
+      ? textQuery.trim()
+      : lang === "en"
+      ? "mosque"
+      : "مسجد";
+    return `https://www.google.com/maps/search/${encodeURIComponent(qTerm)}/@${searchCenter.lat},${searchCenter.lng},15z`;
+  }, [lang, searchCenter.lat, searchCenter.lng, textQuery]);
 
   if (!open) return null;
 
