@@ -391,21 +391,21 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
     <div className="space-y-4 pb-10 w-full max-w-full overflow-x-hidden">
       {/* Workspace Utility Strip below Top Bar */}
       <section className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[#E5DEC9] dark:border-[#242C29]">
-        <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-[#57534E] dark:text-[#A8A29E]">
-          <span className="font-medium text-[#1C1917] dark:text-[#F2EFE9]">
+        <div className="flex flex-wrap items-center gap-2 text-sm sm:text-base text-[#57534E] dark:text-[#A8A29E]">
+          <span className="font-bold text-[#1C1917] dark:text-[#F2EFE9]">
             {formatHijriDate(now, lang)}
           </span>
           <span aria-hidden="true">·</span>
-          <span>{formatGregorianDate(now, lang)}</span>
+          <span className="font-medium">{formatGregorianDate(now, lang)}</span>
           <span aria-hidden="true">·</span>
           <button
             type="button"
             onClick={handleToggleQuickPicker}
             title={t("اضغط لتغيير المدينة أو البحث عنها", "Tap to change or search city")}
-            className="inline-flex items-center gap-1 underline decoration-dotted underline-offset-4 hover:text-[#14532D] dark:hover:text-[#34D399] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 font-semibold underline decoration-dotted underline-offset-4 hover:text-[#14532D] dark:hover:text-[#34D399] transition-colors cursor-pointer"
           >
             <span>{locationLabel}</span>
-            <span className="text-[11px] text-[#855E2A] dark:text-[#FBBF24]">
+            <span className="text-xs sm:text-sm font-bold text-[#855E2A] dark:text-[#FBBF24]">
               ({t("تغيير", "Change")})
             </span>
           </button>
@@ -415,9 +415,9 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
           <button
             type="button"
             onClick={onOpenMosqueFinder}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] dark:hover:bg-[#34D399] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] dark:hover:bg-[#34D399] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <MapPin className="w-3.5 h-3.5" />
+            <MapPin className="w-4 h-4" />
             {t("أقرب مسجد", "Nearest Mosque")}
           </button>
 
@@ -425,9 +425,9 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
             type="button"
             onClick={onRequestGeolocation}
             disabled={geoLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-white dark:bg-[#161B19] text-[#1C1917] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-white dark:bg-[#161B19] text-[#1C1917] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <LocateFixed className="w-3.5 h-3.5 text-[#14532D] dark:text-[#34D399]" />
+            <LocateFixed className="w-4 h-4 text-[#14532D] dark:text-[#34D399]" />
             {geoLoading
               ? t("جاري التحديد...", "Locating...")
               : t("تحديد موقعي تلقائياً", "Auto-Detect Location")}
@@ -436,16 +436,16 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
           <button
             type="button"
             onClick={onToggleTheme}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-white dark:bg-[#161B19] text-[#1C1917] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-white dark:bg-[#161B19] text-[#1C1917] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isDark ? (
               <>
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
+                <Sun className="w-4 h-4 text-amber-400" />
                 {t("الوضع النهاري", "Light Mode")}
               </>
             ) : (
               <>
-                <Moon className="w-3.5 h-3.5 text-[#14532D]" />
+                <Moon className="w-4 h-4 text-[#14532D]" />
                 {t("وضع القيام الليلي", "Night Mode")}
               </>
             )}
@@ -460,7 +460,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
           className="rounded-xl border border-[#D6CEBE] dark:border-[#2D3733] bg-white dark:bg-[#151A18] px-3 py-2.5 space-y-2.5"
         >
           <div className="flex items-start justify-between gap-2">
-            <p className="text-xs text-[#57534E] dark:text-[#A8A29E] leading-relaxed">
+            <p className="text-xs sm:text-sm font-medium text-[#57534E] dark:text-[#A8A29E] leading-relaxed">
               {gpsBlockedOnManualDetect
                 ? t(
                     `تعذر الحصول على إشارة GPS (تأكد من السماح للمتصفح بالوصول للموقع)؛ الموقع التقديري عبر الشبكة: ${locationLabel}. اختر مدينتك أو ابحث عنها:`,
@@ -497,7 +497,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
                   key={city.id}
                   type="button"
                   onClick={() => handlePickQuickCity(city)}
-                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-bold whitespace-nowrap transition-colors cursor-pointer ${
                     isSelected
                       ? "bg-[#14532D] text-[#FBF9F5] border-[#14532D] dark:bg-[#10B981] dark:text-[#052E16] dark:border-[#10B981]"
                       : "bg-[#FBF9F5] dark:bg-[#1B221F] text-[#1C1917] dark:text-[#F2EFE9] border-[#D6CEBE] dark:border-[#2D3733] hover:border-[#14532D] dark:hover:border-[#34D399]"
@@ -511,7 +511,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
 
           <div ref={quickSearchWrapperRef} className="relative">
             <Search
-              className={`w-3.5 h-3.5 text-[#78716C] absolute top-1/2 -translate-y-1/2 pointer-events-none ${
+              className={`w-4 h-4 text-[#78716C] absolute top-1/2 -translate-y-1/2 pointer-events-none ${
                 lang === "en" ? "left-2.5" : "right-2.5"
               }`}
             />
@@ -531,8 +531,8 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
               }}
               placeholder={t("أو اكتب اسم مدينتك أو حيّك (مثلاً: المدينة المنورة)...", "Or search any city or district...")}
               aria-label={t("بحث سريع عن المدينة", "Quick search for city")}
-              className={`w-full py-2 rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#111614] text-xs text-[#1C1917] dark:text-[#F2EFE9] focus:outline-none focus:border-[#14532D] dark:focus:border-[#34D399] ${
-                lang === "en" ? "pl-8 pr-8" : "pr-8 pl-8"
+              className={`w-full py-2.5 rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#111614] text-sm text-[#1C1917] dark:text-[#F2EFE9] focus:outline-none focus:border-[#14532D] dark:focus:border-[#34D399] ${
+                lang === "en" ? "pl-9 pr-9" : "pr-9 pl-9"
               }`}
             />
             {(placeSearching || placeQuery) && (
@@ -598,20 +598,20 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
       >
         {/* Row 1: Countdown & Next Prayer info */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E5DEC9] dark:border-[#242C29]">
-          <div className="flex items-center gap-2 text-sm sm:text-base text-[#57534E] dark:text-[#A8A29E] min-w-0">
-            <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-[#14532D] dark:text-[#34D399] shrink-0" />
-            <span className="font-medium truncate">
+          <div className="flex items-center gap-2 text-base sm:text-lg text-[#57534E] dark:text-[#A8A29E] min-w-0">
+            <Clock className="w-5 h-5 text-[#14532D] dark:text-[#34D399] shrink-0" />
+            <span className="font-bold truncate">
               {nextPrayerKey === "sunrise"
                 ? t("المتبقي للشروق:", "Until Sunrise:")
                 : t("المتبقي لصلاة", "Until")}
             </span>
             {nextPrayerKey !== "sunrise" && (
-              <strong className="font-bold text-[#1C1917] dark:text-[#F2EFE9] text-base sm:text-lg shrink-0">
+              <strong className="font-extrabold text-[#1C1917] dark:text-[#F2EFE9] text-lg sm:text-xl shrink-0">
                 {nextPrayerName}:
               </strong>
             )}
           </div>
-          <span className="font-mono-nums text-xl sm:text-3xl font-bold text-[#14532D] dark:text-[#34D399] tabular-nums whitespace-nowrap tracking-wide">
+          <span className="font-mono-nums text-2xl sm:text-4xl font-extrabold text-[#14532D] dark:text-[#34D399] tabular-nums whitespace-nowrap tracking-wide">
             {formatCountdown(schedule.nextPrayerTime, now)}
           </span>
         </div>
@@ -627,7 +627,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
             return (
               <div
                 key={key}
-                className={`px-2 py-2 sm:py-2.5 rounded-xl border text-center transition-all flex flex-col justify-between gap-1.5 ${
+                className={`px-2 py-2.5 sm:py-3 rounded-xl border text-center transition-all flex flex-col justify-between gap-1.5 ${
                   isNext
                     ? "border-[#14532D] dark:border-[#34D399] bg-[#14532D]/10 dark:bg-[#10B981]/15 ring-1 ring-[#14532D]/20 dark:ring-[#34D399]/30"
                     : isCurrent
@@ -637,7 +637,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
               >
                 <div>
                   <div
-                    className={`text-xs sm:text-sm font-semibold whitespace-nowrap leading-tight ${
+                    className={`text-sm sm:text-base font-bold whitespace-nowrap leading-tight ${
                       isNext
                         ? "text-[#14532D] dark:text-[#6EE7B7]"
                         : "text-[#57534E] dark:text-[#A8A29E]"
@@ -646,7 +646,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
                     {prayerLabels[key]}
                   </div>
                   <div
-                    className={`text-sm sm:text-base font-bold tabular-nums mt-1 whitespace-nowrap ${
+                    className={`text-base sm:text-xl font-extrabold tabular-nums mt-1 whitespace-nowrap ${
                       isNext
                         ? "text-[#14532D] dark:text-[#34D399]"
                         : "text-[#1C1917] dark:text-[#F2EFE9]"
@@ -716,16 +716,16 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
             className="w-full flex items-center justify-between gap-2 text-start rounded-lg py-0.5 hover:opacity-90 transition-opacity cursor-pointer"
           >
             <div className="flex items-center gap-2">
-              <Settings className="w-4 h-4 text-[#14532D] dark:text-[#34D399] shrink-0" />
-              <h3 className="text-xs sm:text-sm font-bold text-[#1C1917] dark:text-[#F2EFE9]">
+              <Settings className="w-5 h-5 text-[#14532D] dark:text-[#34D399] shrink-0" />
+              <h3 className="text-sm sm:text-base font-bold text-[#1C1917] dark:text-[#F2EFE9]">
                 {t("إعدادات الأذان والتنبيه والمدينة", "Prayer, Alert & City Settings")}
               </h3>
             </div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-[#D6CEBE]/70 dark:border-[#2D3733] bg-white/70 dark:bg-[#1A201D] text-[#57534E] dark:text-[#A8A29E] hover:bg-[#E5DEC9]/40 dark:hover:bg-[#242C29] transition-colors shrink-0">
-              <Settings className="w-3.5 h-3.5 text-[#14532D] dark:text-[#34D399]" />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-[#D6CEBE]/70 dark:border-[#2D3733] bg-white/70 dark:bg-[#1A201D] text-[#57534E] dark:text-[#A8A29E] hover:bg-[#E5DEC9]/40 dark:hover:bg-[#242C29] transition-colors shrink-0">
+              <Settings className="w-4 h-4 text-[#14532D] dark:text-[#34D399]" />
               <span>{showPrayerSettings ? t("طي الإعدادات", "Collapse") : t("تعديل الإعدادات", "Edit Settings")}</span>
               <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                className={`w-4 h-4 transition-transform duration-200 ${
                   showPrayerSettings ? "rotate-180" : ""
                 }`}
               />
@@ -1284,31 +1284,31 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
           )}
 
           {/* Astronomical & Calculation method footer inside the card */}
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-2 border-t border-[#E5DEC9]/70 dark:border-[#242C29] text-[11px] text-[#57534E] dark:text-[#A8A29E]">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pt-2.5 border-t border-[#E5DEC9]/70 dark:border-[#242C29] text-xs sm:text-sm text-[#57534E] dark:text-[#A8A29E]">
             <div className="flex items-center gap-1.5">
-              <Compass className="w-3.5 h-3.5 text-[#855E2A] dark:text-[#D4AF37]" />
+              <Compass className="w-4 h-4 text-[#855E2A] dark:text-[#D4AF37]" />
               <span>
                 {t("اتجاه القبلة:", "Qibla:")}{" "}
-                <strong className="text-[#1C1917] dark:text-[#F2EFE9] tabular-nums font-semibold">
+                <strong className="text-[#1C1917] dark:text-[#F2EFE9] tabular-nums font-bold">
                   {Math.round(schedule.qiblaAngle)}°
                 </strong>
               </span>
             </div>
             <span>
               {t("منتصف الليل:", "Midnight:")}{" "}
-              <strong className="text-[#1C1917] dark:text-[#F2EFE9] tabular-nums font-semibold">
+              <strong className="text-[#1C1917] dark:text-[#F2EFE9] tabular-nums font-bold">
                 {formatTimeLocalized(schedule.middleOfTheNight, lang)}
               </strong>
             </span>
             <span>
               {t("الثلث الأخير:", "Last Third:")}{" "}
-              <strong className="text-[#1C1917] dark:text-[#F2EFE9] tabular-nums font-semibold">
+              <strong className="text-[#1C1917] dark:text-[#F2EFE9] tabular-nums font-bold">
                 {formatTimeLocalized(schedule.lastThirdOfTheNight, lang)}
               </strong>
             </span>
             <span className="hidden sm:inline">
               {t("طريقة الحساب:", "Method:")}{" "}
-              <strong className="text-[#1C1917] dark:text-[#F2EFE9] font-medium">
+              <strong className="text-[#1C1917] dark:text-[#F2EFE9] font-bold">
                 {lang === "en" ? currentMethod?.nameEn : currentMethod?.nameAr}
               </strong>
             </span>
@@ -1317,24 +1317,24 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
       </section>
 
       {geoError && (
-        <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs">
+        <div className="p-3.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-sm font-medium">
           {geoError}
         </div>
       )}
 
       {/* Khatma Progress & Resume Reading Split */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-stretch">
-        <div className="lg:col-span-4 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
+        <div className="lg:col-span-4 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] p-4 sm:p-5 flex flex-col justify-between gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-medium text-[#855E2A] dark:text-[#D4AF37]">
+              <p className="text-xs sm:text-sm font-bold text-[#855E2A] dark:text-[#D4AF37]">
                 {t("آخر موضع للقراءة", "Last Reading Position")}
               </p>
-              <h3 className="text-base font-bold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9] mt-0.5">
+              <h3 className="text-lg sm:text-xl font-extrabold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9] mt-0.5">
                 {lang === "en" ? lastSurahMeta.englishName : lastSurahMeta.name} ·{" "}
                 {t("الآية", "Ayah")} {lastRead.ayahNumber}
               </h3>
-              <p className="text-[11px] text-[#57534E] dark:text-[#A8A29E] mt-0.5">
+              <p className="text-xs sm:text-sm font-medium text-[#57534E] dark:text-[#A8A29E] mt-1">
                 {t("الجزء", "Juz")} {lastSurahMeta.juzStart}
                 {mushafPage ? ` · ${t("صفحة", "Page")} ${mushafPage}` : ""} ·{" "}
                 {t("المحفوظات:", "Bookmarks:")} {bookmarks.length}
@@ -1345,28 +1345,28 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
             <button
               type="button"
               onClick={() => onOpenSurah(lastRead.surahNumber, lastRead.ayahNumber, mushafPage)}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] cursor-pointer"
+              className="px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] cursor-pointer"
             >
               {t("فتح في المصحف", "Open in Mushaf")}
             </button>
             <button
               type="button"
               onClick={() => onNavigate("qibla_adhkar")}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] text-[#1C1917] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] cursor-pointer"
+              className="px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] text-[#1C1917] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] cursor-pointer"
             >
               {t("الأذكار والقبلة", "Qibla & Adhkar")}
             </button>
           </div>
         </div>
 
-        <div className="lg:col-span-8 p-3.5 sm:p-4 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] flex flex-col justify-between gap-2.5">
+        <div className="lg:col-span-8 p-4 sm:p-5 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] flex flex-col justify-between gap-3">
           <div>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-base sm:text-lg font-bold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9]">
+                <h2 className="text-lg sm:text-xl font-extrabold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9]">
                   {t("متابع الختمة المباركة (٣٠ جزءاً)", "Khatma Tracker (30 Juz)")}
                 </h2>
-                <p className="text-[11px] sm:text-xs text-[#57534E] dark:text-[#A8A29E]">
+                <p className="text-xs sm:text-sm text-[#57534E] dark:text-[#A8A29E] mt-0.5">
                   {t(
                     "اضغط على رقم الجزء لتسجيل إتمامه",
                     "Tap a Juz number to mark completed"
@@ -1374,16 +1374,16 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
                 </p>
               </div>
               <div className="text-end font-mono-nums shrink-0">
-                <span className="text-lg sm:text-xl font-bold text-[#14532D] dark:text-[#34D399]">
+                <span className="text-xl sm:text-2xl font-extrabold text-[#14532D] dark:text-[#34D399]">
                   {khatmaPercent}%
                 </span>
-                <span className="block text-[11px] text-[#57534E] dark:text-[#A8A29E]">
+                <span className="block text-xs sm:text-sm font-semibold text-[#57534E] dark:text-[#A8A29E]">
                   {completedJuz.length} / 30 {t("جزءاً", "Juz")}
                 </span>
               </div>
             </div>
 
-            <div className="w-full h-1.5 rounded-full bg-[#F3EFE6] dark:bg-[#242C29] overflow-hidden mt-2.5">
+            <div className="w-full h-2 rounded-full bg-[#F3EFE6] dark:bg-[#242C29] overflow-hidden mt-3">
               <div
                 className="h-full bg-[#14532D] dark:bg-[#10B981] transition-all duration-300"
                 style={{ width: `${khatmaPercent}%` }}
@@ -1398,7 +1398,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
                     key={juz}
                     type="button"
                     onClick={() => onToggleJuz(juz)}
-                    className={`py-1.5 rounded-md border text-[11px] font-mono-nums font-medium transition-colors cursor-pointer ${
+                    className={`py-2 rounded-md border text-xs sm:text-sm font-mono-nums font-bold transition-colors cursor-pointer ${
                       done
                         ? "bg-[#14532D] text-[#FBF9F5] border-[#14532D] dark:bg-[#10B981] dark:text-[#052E16] dark:border-[#10B981]"
                         : "bg-[#FBF9F5] dark:bg-[#1B221F] text-[#57534E] dark:text-[#A8A29E] border-[#E5DEC9] dark:border-[#2D3733] hover:border-[#14532D] dark:hover:border-[#34D399]"
@@ -1412,8 +1412,8 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
           </div>
 
           {bookmarks.length > 0 && (
-            <div className="pt-2.5 border-t border-[#E5DEC9] dark:border-[#242C29]">
-              <p className="text-[11px] font-medium text-[#57534E] dark:text-[#A8A29E] mb-1.5">
+            <div className="pt-3 border-t border-[#E5DEC9] dark:border-[#242C29]">
+              <p className="text-xs sm:text-sm font-bold text-[#57534E] dark:text-[#A8A29E] mb-1.5">
                 {t("علامات مرجعية محفوظة", "Saved Bookmarks")}
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -1425,10 +1425,10 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
                       key={`${b.category ?? "reading"}-${b.surahNumber}-${b.ayahNumberInSurah}`}
                       type="button"
                       onClick={() => onOpenSurah(b.surahNumber, b.ayahNumberInSurah, b.pageNumber)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] rounded-md border border-[#E5DEC9] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#1B221F] text-[#1C1917] dark:text-[#F2EFE9] hover:border-[#14532D] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md border border-[#E5DEC9] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#1B221F] text-[#1C1917] dark:text-[#F2EFE9] hover:border-[#14532D] cursor-pointer"
                     >
                       <span
-                        className={`text-[9px] font-bold px-1 py-0.5 rounded ${
+                        className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${
                           isHifz
                             ? "bg-[#855E2A]/15 text-[#855E2A] dark:text-[#FBBF24]"
                             : "bg-[#14532D]/12 text-[#14532D] dark:text-[#6EE7B7]"

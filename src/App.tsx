@@ -49,6 +49,7 @@ import {
   scheduleNativePrayerNotifications,
   showMobilePrayerNotification,
 } from "./utils/prayerNotifications";
+import { App as CapacitorApp } from "@capacitor/app";
 
 type FullscreenDoc = Document & {
   webkitFullscreenElement?: Element | null;
@@ -186,6 +187,45 @@ function AppContent() {
     window.scrollTo(0, 0);
   }, []);
 
+  const closeMosqueFinder = useCallback(() => {
+    const currentState = window.history.state as {
+      noorModal?: string | null;
+    } | null;
+    if (currentState?.noorModal === "mosque") {
+      window.history.back();
+    } else {
+      setMosqueFinderOpen(false);
+    }
+  }, []);
+
+  // Capacitor Android Hardware Back Button integration
+  useEffect(() => {
+    let sub: any = null;
+    CapacitorApp.addListener("backButton", ({ canGoBack }: { canGoBack: boolean }) => {
+      if (mosqueFinderOpenRef.current) {
+        closeMosqueFinder();
+        return;
+      }
+      if (activeSectionRef.current !== "muadhin") {
+        navigateToSection("muadhin");
+        return;
+      }
+      if (canGoBack) {
+        window.history.back();
+      } else {
+        void CapacitorApp.exitApp();
+      }
+    }).then((listener: any) => {
+      sub = listener;
+    });
+
+    return () => {
+      if (sub && typeof sub.remove === "function") {
+        sub.remove();
+      }
+    };
+  }, [navigateToSection, closeMosqueFinder]);
+
   const openMosqueFinder = useCallback(() => {
     if (mosqueFinderOpenRef.current) return;
     const currentState = window.history.state as {
@@ -203,17 +243,6 @@ function AppContent() {
       // Ignore history restrictions
     }
     setMosqueFinderOpen(true);
-  }, []);
-
-  const closeMosqueFinder = useCallback(() => {
-    const currentState = window.history.state as {
-      noorModal?: string | null;
-    } | null;
-    if (currentState?.noorModal === "mosque") {
-      window.history.back();
-    } else {
-      setMosqueFinderOpen(false);
-    }
   }, []);
 
   // Theme
@@ -1206,14 +1235,14 @@ function AppContent() {
 
       {activeSection !== "mushaf" && (
         <footer className="border-t border-[#E5DEC9] dark:border-[#242C29] py-6 px-4 sm:px-6 lg:px-8 mt-auto">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-[#78716C] dark:text-[#A8A29E]">
-            <span>
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs sm:text-sm text-[#78716C] dark:text-[#A8A29E]">
+            <span className="font-semibold">
               {t(
                 "مؤذن ومصحف المفسر الذكي · مواقيت فلكية دقيقة ومصحف وتفسير ميسّر ووسيط",
                 "Muadhin & Mushaf Al-Mufassir · Accurate Astronomical Prayer Times, Quran & Tafsir"
               )}
             </span>
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4 font-bold">
               <button
                 type="button"
                 onClick={() => navigateToSection("muadhin")}

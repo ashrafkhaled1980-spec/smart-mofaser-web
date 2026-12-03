@@ -293,10 +293,10 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
       <aside className="lg:col-span-4 space-y-6">
         <div className="p-6 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] space-y-5">
           <div>
-            <h1 className="text-xl font-bold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9]">
+            <h1 className="text-xl sm:text-2xl font-extrabold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9]">
               {t("المُفسّر والباحث الذكي", "AI Quran Scholar & Researcher")}
             </h1>
-            <p className="text-xs text-[#57534E] dark:text-[#A8A29E] mt-1">
+            <p className="text-sm text-[#57534E] dark:text-[#A8A29E] mt-1.5">
               {t(
                 "حوار متعدد الجولات بالكتابة أو الصوت مع تخصصات شرعية واضحة",
                 "Multi-turn text or voice dialogue across specialized Islamic disciplines"
@@ -304,8 +304,8 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
             </p>
           </div>
 
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
+          <div className="space-y-2.5">
+            <p className="text-sm font-bold text-[#1C1917] dark:text-[#F2EFE9]">
               {t("الدور التخصصي للمساعد", "Scholar Specialty")}
             </p>
             <div className="space-y-2">
@@ -316,16 +316,16 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
                     key={r.id}
                     type="button"
                     onClick={() => setRoleId(r.id)}
-                    className={`w-full p-3 rounded-xl border text-start transition-colors cursor-pointer ${
+                    className={`w-full p-3.5 rounded-xl border text-start transition-colors cursor-pointer ${
                       active
                         ? "border-[#14532D] bg-[#14532D]/[0.06] dark:border-[#34D399] dark:bg-[#10B981]/15"
                         : "border-[#E5DEC9] dark:border-[#242C29] bg-[#FBF9F5] dark:bg-[#0D1110] hover:border-[#D6CEBE]"
                     }`}
                   >
-                    <p className="text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
+                    <p className="text-sm font-bold text-[#1C1917] dark:text-[#F2EFE9]">
                       {lang === "en" ? r.titleEn : r.titleAr}
                     </p>
-                    <p className="text-[11px] text-[#57534E] dark:text-[#A8A29E] mt-0.5">
+                    <p className="text-xs text-[#57534E] dark:text-[#A8A29E] mt-0.5">
                       {lang === "en" ? r.subtitleEn : r.subtitleAr}
                     </p>
                   </button>
@@ -335,13 +335,13 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
           </div>
 
           <div className="space-y-2 pt-3 border-t border-[#E5DEC9] dark:border-[#242C29]">
-            <label className="block text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
+            <label className="block text-sm font-bold text-[#1C1917] dark:text-[#F2EFE9]">
               {t("نموذج الذكاء الاصطناعي", "AI Model")}
             </label>
             <select
               value={modelId}
               onChange={(e) => setModelId(e.target.value as ChatModelId)}
-              className="w-full px-3 py-2 rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#0D1110] text-xs text-[#1C1917] dark:text-[#F2EFE9]"
+              className="w-full px-3 py-2.5 rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#0D1110] text-sm text-[#1C1917] dark:text-[#F2EFE9]"
             >
               {MODELS.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -349,7 +349,7 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-[#78716C] dark:text-[#A8A29E] leading-relaxed">
+            <p className="text-xs text-[#78716C] dark:text-[#A8A29E] leading-relaxed">
               {t(
                 "نماذج Gemini 4 Hydrogen و Flash Lite للاستجابة السريعة، ونماذج Carbon و Neon للاستدلال المعمق والتحليل الدقيق.",
                 "Gemini 4 Hydrogen & Flash Lite provide fast answers, while Carbon & Neon offer deep reasoning and advanced analysis."
@@ -410,13 +410,13 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center max-w-lg mx-auto space-y-5">
               <div className="space-y-2">
-                <h2 className="font-serif-ar text-xl font-bold text-[#1C1917] dark:text-[#F2EFE9]">
+                <h2 className="font-serif-ar text-xl sm:text-2xl font-extrabold text-[#1C1917] dark:text-[#F2EFE9]">
                   {t(
                     "ابدأ حواراً معرفياً في التفسير أو الفقه أو الحفظ",
                     "Start a Scholarly Dialogue on Tafsir, Fiqh or Hifz"
                   )}
                 </h2>
-                <p className="text-xs text-[#57534E] dark:text-[#A8A29E] leading-relaxed">
+                <p className="text-sm text-[#57534E] dark:text-[#A8A29E] leading-relaxed">
                   {t(
                     "يحفظ المساعد تسلسل أسئلتك السابقة لبناء حوار مترابط، مع إمكانية طرح السؤال صوتياً والاستماع لأي إجابة بالصوت.",
                     "Maintains full conversation context, with voice question input and AI audio playback for every reply."
@@ -429,7 +429,7 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
                     key={p}
                     type="button"
                     onClick={() => sendMessage(p)}
-                    className="p-3 rounded-xl border border-[#E5DEC9] dark:border-[#242C29] bg-[#FBF9F5] dark:bg-[#0D1110] text-start text-xs text-[#1C1917] dark:text-[#F2EFE9] hover:border-[#14532D] dark:hover:border-[#34D399] transition-colors cursor-pointer"
+                    className="p-3.5 rounded-xl border border-[#E5DEC9] dark:border-[#242C29] bg-[#FBF9F5] dark:bg-[#0D1110] text-start text-sm font-medium text-[#1C1917] dark:text-[#F2EFE9] hover:border-[#14532D] dark:hover:border-[#34D399] transition-colors cursor-pointer"
                   >
                     {p}
                   </button>
@@ -446,7 +446,7 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
                   className={`flex flex-col ${isUser ? "items-start" : "items-end"}`}
                 >
                   <div
-                    className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-5 py-4 text-sm leading-relaxed whitespace-pre-wrap ${
+                    className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-5 py-4 text-sm sm:text-base leading-relaxed whitespace-pre-wrap ${
                       isUser
                         ? "bg-[#14532D] text-[#FBF9F5] dark:bg-[#10B981] dark:text-[#052E16]"
                         : "bg-[#FBF9F5] dark:bg-[#111614] border border-[#E5DEC9] dark:border-[#242C29] text-[#1C1917] dark:text-[#F2EFE9]"
@@ -455,7 +455,7 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
                     {msg.text}
 
                     {!isUser && (
-                      <div className="mt-3 pt-2.5 border-t border-[#E5DEC9]/70 dark:border-[#242C29] flex items-center justify-between gap-4 text-[11px] text-[#78716C] dark:text-[#A8A29E]">
+                      <div className="mt-3 pt-2.5 border-t border-[#E5DEC9]/70 dark:border-[#242C29] flex items-center justify-between gap-4 text-xs text-[#78716C] dark:text-[#A8A29E]">
                         <span>{MODELS.find((m) => m.id === msg.model)?.label ?? msg.model}</span>
                         {msg.text.trim().length > 0 && (
                           <button

@@ -268,13 +268,13 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
     <div className="space-y-8 pb-14">
       <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-[#E5DEC9] dark:border-[#242C29]">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9]">
+          <h1 className="text-2xl sm:text-3xl font-extrabold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9]">
             {t("القبلة وحصن المسلم والمسبحة", "Qibla, Hisn Al-Muslim & Tasbih")}
           </h1>
-          <p className="text-sm text-[#57534E] dark:text-[#A8A29E] mt-1">
+          <p className="text-sm sm:text-base font-medium text-[#57534E] dark:text-[#A8A29E] mt-1">
             {locationLabel} · {t("زاوية القبلة", "Qibla")} {Math.round(schedule.qiblaAngle)}° ·{" "}
             {t("المسافة إلى الكعبة", "Distance to Kaaba")}{" "}
-            <span className="tabular-nums">{schedule.kaabaDistanceKm}</span>{" "}
+            <span className="tabular-nums font-bold">{schedule.kaabaDistanceKm}</span>{" "}
             {t("كم", "km")}
           </p>
         </div>
@@ -283,9 +283,9 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
           <button
             type="button"
             onClick={onOpenMosqueFinder}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-lg bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] cursor-pointer"
           >
-            <MapPin className="w-3.5 h-3.5" />
+            <MapPin className="w-4 h-4" />
             {t("أقرب مسجد على الخريطة", "Find Nearest Mosque")}
           </button>
 
@@ -300,9 +300,9 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as typeof activeTab)}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-3.5 py-2 text-xs sm:text-sm font-bold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   activeTab === tab.id
-                    ? "bg-white dark:bg-[#151A18] text-[#14532D] dark:text-[#6EE7B7] font-semibold"
+                    ? "bg-white dark:bg-[#151A18] text-[#14532D] dark:text-[#6EE7B7] font-extrabold"
                     : "text-[#57534E] dark:text-[#A8A29E]"
                 }`}
               >
@@ -322,7 +322,7 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
                   key={cat.id}
                   type="button"
                   onClick={() => setDhikrCategory(cat.id)}
-                  className={`px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
                     dhikrCategory === cat.id
                       ? "bg-[#14532D] text-[#FBF9F5] border-[#14532D] dark:bg-[#10B981] dark:text-[#052E16] dark:border-[#10B981]"
                       : "bg-white dark:bg-[#151A18] text-[#57534E] dark:text-[#A8A29E] border-[#E5DEC9] dark:border-[#242C29]"
@@ -336,15 +336,15 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
             <button
               type="button"
               onClick={handleResetCategory}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] text-[#57534E] dark:text-[#A8A29E] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] text-[#57534E] dark:text-[#A8A29E] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-4 h-4" />
               {t("إعادة ضبط العدادات", "Reset Counters")}
             </button>
           </div>
 
           {ttsError && (
-            <div className="p-3 rounded-lg border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-xs text-red-800 dark:text-red-200">
+            <div className="p-3 rounded-lg border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-sm text-red-800 dark:text-red-200">
               {ttsError}
             </div>
           )}
@@ -364,38 +364,38 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
                   }`}
                 >
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3 text-xs text-[#78716C] dark:text-[#A8A29E]">
+                    <div className="flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-[#78716C] dark:text-[#A8A29E]">
                       <span>{lang === "en" && item.referenceEn ? item.referenceEn : item.reference}</span>
                       <button
                         type="button"
                         onClick={() => handlePlayDhikrTts(item)}
-                        className="inline-flex items-center gap-1 text-[#14532D] dark:text-[#6EE7B7] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 font-bold text-[#14532D] dark:text-[#6EE7B7] hover:underline cursor-pointer"
                       >
                         {isPlayingThis ? (
-                          <VolumeX className="w-3.5 h-3.5" />
+                          <VolumeX className="w-4 h-4" />
                         ) : (
-                          <Volume2 className="w-3.5 h-3.5" />
+                          <Volume2 className="w-4 h-4" />
                         )}
                         {isPlayingThis ? t("إيقاف", "Stop") : t("استماع", "Listen")}
                       </button>
                     </div>
                     <p
                       dir="rtl"
-                      className="font-serif-ar text-lg sm:text-xl leading-loose text-[#1C1917] dark:text-[#F2EFE9]"
+                      className="font-serif-ar text-xl sm:text-2xl leading-loose text-[#1C1917] dark:text-[#F2EFE9]"
                     >
                       {item.text}
                     </p>
                     {lang === "en" && item.translationEn && (
-                      <p className="text-xs leading-relaxed text-[#57534E] dark:text-[#A8A29E] pt-1">
+                      <p className="text-sm leading-relaxed text-[#57534E] dark:text-[#A8A29E] pt-1">
                         {item.translationEn}
                       </p>
                     )}
                   </div>
 
                   <div className="pt-4 border-t border-[#E5DEC9]/70 dark:border-[#242C29] flex items-center justify-between gap-4">
-                    <span className="text-xs text-[#57534E] dark:text-[#A8A29E]">
+                    <span className="text-xs sm:text-sm font-medium text-[#57534E] dark:text-[#A8A29E]">
                       {t("التكرار المطلوب:", "Repetitions:")}{" "}
-                      <strong className="font-mono-nums text-[#1C1917] dark:text-[#F2EFE9]">
+                      <strong className="font-mono-nums font-bold text-[#1C1917] dark:text-[#F2EFE9]">
                         {item.count}
                       </strong>
                     </span>
@@ -403,7 +403,7 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
                       type="button"
                       onClick={() => handleTapDhikr(item)}
                       disabled={completed}
-                      className={`px-5 py-2 rounded-lg text-xs font-mono-nums font-semibold transition-colors cursor-pointer ${
+                      className={`px-5 py-2.5 rounded-lg text-xs sm:text-sm font-mono-nums font-bold transition-colors cursor-pointer ${
                         completed
                           ? "bg-[#14532D]/15 text-[#14532D] dark:bg-[#10B981]/20 dark:text-[#6EE7B7] cursor-default"
                           : "bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16]"

@@ -71,6 +71,7 @@ interface TurningLeafState {
   sections: MushafSectionGroup[];
   fontSize: number;
   lineHeight: number | null;
+  verseLineHeight: number | null;
   colWidth: number | null;
   wordSpacing: number;
   direction: "next" | "prev";
@@ -188,6 +189,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
   const [ribbonMenuOpen, setRibbonMenuOpen] = useState(false);
   const [fittedFontSize, setFittedFontSize] = useState<number>(22);
   const [fittedLineHeight, setFittedLineHeight] = useState<number | null>(null);
+  const [fittedVerseLineHeight, setFittedVerseLineHeight] = useState<number | null>(null);
   const [fittedColWidth, setFittedColWidth] = useState<number | null>(null);
   const [fittedWordSpacing, setFittedWordSpacing] = useState<number>(0);
   const [viewportTick, setViewportTick] = useState(0);
@@ -204,6 +206,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
     sections: MushafSectionGroup[];
     fontSize: number;
     lineHeight: number | null;
+    verseLineHeight: number | null;
     colWidth: number | null;
     wordSpacing: number;
     readingScript: "ar" | "en";
@@ -287,6 +290,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
         sections: prev.sections,
         fontSize: prev.fontSize,
         lineHeight: prev.lineHeight,
+        verseLineHeight: prev.verseLineHeight,
         colWidth: prev.colWidth,
         wordSpacing: prev.wordSpacing,
         direction: callbacksRef.current.flipDirection,
@@ -308,6 +312,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
         sections,
         fontSize: fittedFontSize,
         lineHeight: fittedLineHeight,
+        verseLineHeight: fittedVerseLineHeight,
         colWidth: fittedColWidth,
         wordSpacing: fittedWordSpacing,
         readingScript,
@@ -320,6 +325,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
     sections,
     fittedFontSize,
     fittedLineHeight,
+    fittedVerseLineHeight,
     fittedColWidth,
     fittedWordSpacing,
     readingScript,
@@ -364,6 +370,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
       content.style.width = "";
       setFittedColWidth(null);
       setFittedLineHeight(null);
+      setFittedVerseLineHeight(null);
       setFittedWordSpacing(0);
       setFittedFontSize(enSize);
       return;
@@ -384,6 +391,8 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
     const prevFontSize = content.style.fontSize;
     const prevWidth = content.style.width;
     const prevLineHeight = content.style.lineHeight;
+    const prevMinHeight = content.style.minHeight;
+    content.style.minHeight = "";
 
     // Pages 1 & 2 are the ornate opening pages of the Madinah Mushaf
     if (pageNumber <= 2) {
@@ -406,8 +415,10 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
       content.style.fontSize = prevFontSize;
       content.style.width = prevWidth;
       content.style.lineHeight = prevLineHeight;
+      content.style.minHeight = prevMinHeight;
       setFittedColWidth(colW);
       setFittedLineHeight(null);
+      setFittedVerseLineHeight(null);
       setFittedWordSpacing(0);
       setFittedFontSize(best);
       return;
@@ -416,6 +427,31 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
     // Standard Madinah Mushaf (Pages 3–604): strictly 15 lines per page
     const lineSlot = Math.max(20, Math.floor((innerH - 2) / 15));
     const targetHeight = lineSlot * 15;
+
+    // Calibrate CSS line-height so Android WebView textZoom (e.g. 0.85x / 0.9x / 1.15x)
+    // still renders each Quran text line at exact `lineSlot` pixels, guaranteeing strictly 15 lines.
+    let calibratedVerseLineHeight = lineSlot;
+    try {
+      const probe = document.createElement("div");
+      probe.className = "font-quran";
+      probe.style.position = "absolute";
+      probe.style.visibility = "hidden";
+      probe.style.pointerEvents = "none";
+      probe.style.lineHeight = `${lineSlot}px`;
+      probe.style.fontSize = "22px";
+      probe.style.margin = "0";
+      probe.style.padding = "0";
+      probe.innerHTML = "<span>ب</span><br/><span>ب</span>";
+      content.appendChild(probe);
+      const measuredH = probe.getBoundingClientRect().height;
+      content.removeChild(probe);
+      const oneLine = measuredH / 2;
+      if (oneLine > 10 && Math.abs(oneLine - lineSlot) > 0.35) {
+        calibratedVerseLineHeight = Math.round((lineSlot * (lineSlot / oneLine)) * 100) / 100;
+      }
+    } catch {
+      calibratedVerseLineHeight = lineSlot;
+    }
 
     const verseEls = Array.from(content.querySelectorAll<HTMLElement>("[data-mushaf-verses='true']"));
     const slotEls = Array.from(content.querySelectorAll<HTMLElement>("[data-mushaf-slot='true']"));
@@ -432,12 +468,12 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
     };
 
     verseEls.forEach((el) => {
-      el.style.lineHeight = `${lineSlot}px`;
+      el.style.lineHeight = `${calibratedVerseLineHeight}px`;
       el.style.wordSpacing = "";
     });
     slotEls.forEach((el) => {
       el.style.height = `${lineSlot}px`;
-      el.style.lineHeight = `${lineSlot}px`;
+      el.style.lineHeight = `${calibratedVerseLineHeight}px`;
     });
 
     const idealBookW =
@@ -454,7 +490,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
       while (lo <= hi) {
         const midQ = Math.floor((lo + hi) / 2);
         content.style.fontSize = `${midQ / 4}px`;
-        if (content.scrollHeight <= targetHeight + 3) {
+        if (content.scrollHeight <= targetHeight + 1) {
           bestQuarter = midQ;
           lo = midQ + 1;
         } else {
@@ -469,7 +505,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
     content.style.fontSize = `${bestFont}px`;
 
     // If super dense on desktop/tablet, widen column toward innerW so it fits 15 lines legibly
-    if (content.scrollHeight > targetHeight + 3 && chosenColW < innerW) {
+    if (content.scrollHeight > targetHeight + 1 && chosenColW < innerW) {
       chosenColW = innerW;
       bestFont = fitFontForWidth(chosenColW, 9.5);
       content.style.width = `${chosenColW}px`;
@@ -494,7 +530,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
         setWordSpacing(midQ / 4);
         const h = content.scrollHeight;
         const lines = Math.round(h / lineSlot);
-        if (h <= targetHeight + 3 && lines <= 15) {
+        if (h <= targetHeight + 1 && lines <= 15) {
           bestWsQ = midQ;
           bestLines = lines;
           if (lines === 15) {
@@ -530,7 +566,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
           content.style.width = `${midW}px`;
           content.style.fontSize = `${bestFont}px`;
           const lines = Math.round(content.scrollHeight / lineSlot);
-          if (content.scrollHeight <= targetHeight + 3 && lines <= 15) {
+          if (content.scrollHeight <= targetHeight + 1 && lines <= 15) {
             if (lines === 15) {
               targetW = midW;
               loW = midW + 1;
@@ -551,6 +587,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
     content.style.fontSize = prevFontSize;
     content.style.width = prevWidth;
     content.style.lineHeight = prevLineHeight;
+    content.style.minHeight = prevMinHeight;
     verseEls.forEach((el, idx) => {
       el.style.lineHeight = prevVerseStyles[idx].lh;
       el.style.wordSpacing = prevVerseStyles[idx].ws;
@@ -562,6 +599,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
 
     setFittedColWidth(chosenColW);
     setFittedLineHeight(lineSlot);
+    setFittedVerseLineHeight(calibratedVerseLineHeight);
     setFittedWordSpacing(chosenWordSpacing);
     setFittedFontSize(bestFont);
   }, [pageData, loading, error, pageNumber, expandedWriting, fontScaleOffset, viewportTick, readingScript]);
@@ -989,7 +1027,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
               onOpenControlsDrawer();
             }}
             title={t("اضغط لفتح الفهرس والمؤذن والإعدادات", "Open index, settings & offline")}
-            className="h-full px-2 sm:px-6 flex items-center justify-center bg-[#FAF7F0] border-x border-b border-[#593315] rounded-b-2xl text-[11px] sm:text-sm font-serif-ar font-bold text-[#1A1008] hover:bg-[#F3E9D2] transition-colors cursor-pointer z-20 truncate max-w-[74px] sm:max-w-none"
+            className="h-full px-2 sm:px-6 flex items-center justify-center bg-[#FAF7F0] border-x border-b border-[#593315] rounded-b-2xl text-[11px] sm:text-sm font-serif-ar font-bold leading-[1.45] text-[#1A1008] hover:bg-[#F3E9D2] transition-colors cursor-pointer z-20 truncate max-w-[78px] sm:max-w-none"
           >
             {headerInfo.juzLabel}
           </button>
@@ -1110,7 +1148,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
               onOpenControlsDrawer();
             }}
             title={t("اضغط لفتح فهرس السور والمؤذن والإعدادات", "Open Surah index & settings")}
-            className="h-full px-2 sm:px-6 flex items-center justify-center bg-[#FAF7F0] border-x border-b border-[#593315] rounded-b-2xl text-[11px] sm:text-sm font-serif-ar font-bold text-[#1A1008] hover:bg-[#F3E9D2] transition-colors cursor-pointer z-20 truncate max-w-[74px] sm:max-w-none"
+            className="h-full px-2 sm:px-6 flex items-center justify-center bg-[#FAF7F0] border-x border-b border-[#593315] rounded-b-2xl text-[11px] sm:text-sm font-serif-ar font-bold leading-[1.45] text-[#1A1008] hover:bg-[#F3E9D2] transition-colors cursor-pointer z-20 truncate max-w-[82px] sm:max-w-none"
           >
             {headerInfo.surahLabel}
           </button>
@@ -1189,7 +1227,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
             className={`relative flex-1 min-h-0 flex flex-col ${
               readingScript === "en" ? "overflow-y-auto" : "overflow-hidden"
             } ${
-              expandedWriting ? "px-1.5 sm:px-4 py-0.5" : "px-2 sm:px-5 py-1"
+              expandedWriting ? "px-2 sm:px-5 py-0.5" : "px-3.5 sm:px-6 py-1"
             }`}
           >
             <div
@@ -1252,11 +1290,11 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                         className={isFifteenMode ? "" : "space-y-2"}
                       >
                         {section.startsSurah && (
-                          <div className={isFifteenMode ? "" : "space-y-1 pt-0.5"}>
+                          <div className={isFifteenMode ? "" : "space-y-1.5 pt-1"}>
                             <div
                               data-mushaf-slot={isFifteenMode ? "true" : undefined}
-                              className={`px-4 mx-auto text-center border-y border-[#7A4E2D] rounded bg-[#F1E2C2]/85 flex items-center justify-center ${
-                                isFifteenMode ? "" : "py-1"
+                              className={`px-4 mx-auto text-center border-y border-[#7A4E2D] rounded bg-[#F1E2C2]/85 flex items-center justify-center overflow-hidden ${
+                                isFifteenMode ? "" : "py-2.5 sm:py-3"
                               }`}
                               style={{
                                 ...(isFifteenMode && fittedLineHeight ? { height: `${fittedLineHeight}px` } : {}),
@@ -1264,7 +1302,13 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                                   "radial-gradient(circle at 12px 50%, rgba(122,78,45,0.2) 0, rgba(122,78,45,0.2) 5px, transparent 6px), radial-gradient(circle at calc(100% - 12px) 50%, rgba(122,78,45,0.2) 0, rgba(122,78,45,0.2) 5px, transparent 6px)",
                               }}
                             >
-                              <h2 className="font-serif-ar text-[0.88em] font-bold text-[#2C180A] leading-none">
+                              <h2
+                                className={`font-serif-ar font-bold text-[#2C180A] ${
+                                  isFifteenMode
+                                    ? "text-[0.68em] sm:text-[0.72em] leading-[1.55]"
+                                    : "text-[0.76em] sm:text-[0.82em] leading-[1.7] pt-[0.06em]"
+                                }`}
+                              >
                                 {readingScript === "en"
                                   ? `${section.surahNumber}. Surah ${section.surahEnglishName}`
                                   : section.surahName}
@@ -1284,7 +1328,10 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                                     ? undefined
                                     : {
                                         ...(isFifteenMode && fittedLineHeight
-                                          ? { height: `${fittedLineHeight}px`, lineHeight: `${fittedLineHeight}px` }
+                                          ? {
+                                              height: `${fittedLineHeight}px`,
+                                              lineHeight: `${fittedVerseLineHeight ?? fittedLineHeight}px`,
+                                            }
                                           : {}),
                                         fontWeight: 700,
                                         textShadow: "0.42px 0 0 #000000, -0.25px 0 0 #000000",
@@ -1352,7 +1399,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                                   : undefined,
                               lineHeight:
                                 isFifteenMode && fittedLineHeight
-                                  ? `${fittedLineHeight}px`
+                                  ? `${fittedVerseLineHeight ?? fittedLineHeight}px`
                                   : expandedWriting
                                   ? 1.72
                                   : 1.76,
@@ -1447,7 +1494,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                       : "12px 0 28px rgba(44, 24, 10, 0.25)",
                 }}
                 className={`pointer-events-none absolute inset-0 z-30 bg-[#FAF7F0] flex flex-col justify-center overflow-hidden ${
-                  expandedWriting ? "px-1.5 sm:px-4 py-0.5" : "px-2 sm:px-5 py-1"
+                  expandedWriting ? "px-2 sm:px-5 py-0.5" : "px-3.5 sm:px-6 py-1"
                 }`}
               >
                 <div
@@ -1478,14 +1525,20 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                       className={leafFifteen ? "" : "space-y-1.5"}
                     >
                       {section.startsSurah && (
-                        <div className={leafFifteen ? "" : "space-y-1 pt-0.5"}>
+                        <div className={leafFifteen ? "" : "space-y-1.5 pt-1"}>
                           <div
-                            className={`px-4 mx-auto text-center border-y border-[#7A4E2D] rounded bg-[#F1E2C2]/85 flex items-center justify-center ${
-                              leafFifteen ? "" : "py-1"
+                            className={`px-4 mx-auto text-center border-y border-[#7A4E2D] rounded bg-[#F1E2C2]/85 flex items-center justify-center overflow-hidden ${
+                              leafFifteen ? "" : "py-2.5 sm:py-3"
                             }`}
                             style={leafFifteen && turningLeaf.lineHeight ? { height: `${turningLeaf.lineHeight}px` } : undefined}
                           >
-                            <h2 className="font-serif-ar text-[0.88em] font-bold text-[#2C180A] leading-none">
+                            <h2
+                              className={`font-serif-ar font-bold text-[#2C180A] ${
+                                leafFifteen
+                                  ? "text-[0.68em] sm:text-[0.72em] leading-[1.55]"
+                                  : "text-[0.76em] sm:text-[0.82em] leading-[1.7] pt-[0.06em]"
+                              }`}
+                            >
                               {section.surahName}
                             </h2>
                           </div>
@@ -1494,7 +1547,10 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                               className="font-quran text-center text-[0.92em] text-[#000000]"
                               style={{
                                 ...(leafFifteen && turningLeaf.lineHeight
-                                  ? { height: `${turningLeaf.lineHeight}px`, lineHeight: `${turningLeaf.lineHeight}px` }
+                                  ? {
+                                      height: `${turningLeaf.lineHeight}px`,
+                                      lineHeight: `${turningLeaf.verseLineHeight ?? turningLeaf.lineHeight}px`,
+                                    }
                                   : {}),
                                 fontWeight: 700,
                                 textShadow: "0.42px 0 0 #000000, -0.25px 0 0 #000000",
@@ -1516,7 +1572,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                               : undefined,
                           lineHeight:
                             leafFifteen && turningLeaf.lineHeight
-                              ? `${turningLeaf.lineHeight}px`
+                              ? `${turningLeaf.verseLineHeight ?? turningLeaf.lineHeight}px`
                               : expandedWriting
                               ? 1.72
                               : 1.76,

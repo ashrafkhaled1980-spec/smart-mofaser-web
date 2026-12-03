@@ -27,6 +27,7 @@
 
   html {
     font-family: var(--font-sans);
+    font-size: clamp(16.5px, 0.45vw + 15.5px, 18.5px);
     scroll-behavior: smooth;
   }
 }

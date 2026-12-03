@@ -124,10 +124,10 @@ export const VerseArtStudioView: React.FC<VerseArtStudioViewProps> = ({
     <div className="space-y-8 pb-16">
       <div className="pb-6 border-b border-[#E5DEC9] dark:border-[#242C29] flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9]">
+          <h1 className="text-2xl sm:text-3xl font-extrabold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9]">
             {t("استوديو اللوحات الإسلامية والآيات", "Islamic Art & Verse Studio")}
           </h1>
-          <p className="text-sm text-[#57534E] dark:text-[#A8A29E] mt-1">
+          <p className="text-sm sm:text-base text-[#57534E] dark:text-[#A8A29E] mt-1.5">
             {t(
               "توليد لوحات زخرفية ومعمارية عالية الدقة مع اختيار النموذج والدقة ونسبة الأبعاد",
               "Generate architectural & illuminated geometric artwork with custom model, resolution & ratio"
@@ -153,7 +153,7 @@ export const VerseArtStudioView: React.FC<VerseArtStudioViewProps> = ({
           className="lg:col-span-5 p-6 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] space-y-6"
         >
           <div className="space-y-2">
-            <label className="block text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
+            <label className="block text-sm font-bold text-[#1C1917] dark:text-[#F2EFE9]">
               {t("وصف اللوحة الفنية أو المعمارية", "Artwork or Architectural Prompt")}
             </label>
             <textarea
@@ -164,12 +164,12 @@ export const VerseArtStudioView: React.FC<VerseArtStudioViewProps> = ({
                 "اكتب وصفاً تفصيلياً للزخرفة أو الإضاءة المعمارية...",
                 "Describe geometric illumination, light, materials..."
               )}
-              className="w-full p-3.5 text-sm rounded-xl border border-[#D6CEBE] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#0D1110] text-[#1C1917] dark:text-[#F2EFE9] focus:outline-none focus:border-[#14532D] dark:focus:border-[#34D399]"
+              className="w-full p-3.5 text-sm sm:text-base rounded-xl border border-[#D6CEBE] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#0D1110] text-[#1C1917] dark:text-[#F2EFE9] focus:outline-none focus:border-[#14532D] dark:focus:border-[#34D399]"
             />
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
+            <p className="text-sm font-bold text-[#1C1917] dark:text-[#F2EFE9]">
               {t("قوالب إسلامية جاهزة", "Curated Islamic Presets")}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -178,7 +178,7 @@ export const VerseArtStudioView: React.FC<VerseArtStudioViewProps> = ({
                   key={preset.titleEn}
                   type="button"
                   onClick={() => setPrompt(preset.prompt)}
-                  className="px-3 py-1.5 text-xs rounded-lg border border-[#E5DEC9] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#111614] text-[#57534E] dark:text-[#A8A29E] hover:border-[#14532D] dark:hover:border-[#34D399] cursor-pointer"
+                  className="px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg border border-[#E5DEC9] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#111614] text-[#57534E] dark:text-[#A8A29E] hover:border-[#14532D] dark:hover:border-[#34D399] cursor-pointer"
                 >
                   {lang === "en" ? preset.titleEn : preset.titleAr}
                 </button>
@@ -187,13 +187,13 @@ export const VerseArtStudioView: React.FC<VerseArtStudioViewProps> = ({
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
+            <label className="block text-sm font-bold text-[#1C1917] dark:text-[#F2EFE9]">
               {t("نموذج التوليد", "Image Model")}
             </label>
             <select
               value={imageModel}
               onChange={(e) => setImageModel(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#0D1110] text-xs text-[#1C1917] dark:text-[#F2EFE9]"
+              className="w-full px-3 py-2.5 rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#0D1110] text-sm text-[#1C1917] dark:text-[#F2EFE9]"
             >
               {IMAGE_MODELS.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -205,7 +205,7 @@ export const VerseArtStudioView: React.FC<VerseArtStudioViewProps> = ({
 
           {imageModel !== "gemini-3.1-flash-lite-image" && (
             <div className="space-y-2">
-              <label className="block text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
+              <label className="block text-sm font-bold text-[#1C1917] dark:text-[#F2EFE9]">
                 {t("دقة الصورة المطلوبة (Image Size)", "Resolution (Image Size)")}
               </label>
               <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F3EFE6] dark:bg-[#1B221F] border border-[#E5DEC9] dark:border-[#242C29]">
@@ -214,7 +214,7 @@ export const VerseArtStudioView: React.FC<VerseArtStudioViewProps> = ({
                     key={sz}
                     type="button"
                     onClick={() => setImageSize(sz)}
-                    className={`py-2 text-xs font-mono-nums font-semibold rounded-lg transition-colors cursor-pointer ${
+                    className={`py-2 text-xs sm:text-sm font-mono-nums font-bold rounded-lg transition-colors cursor-pointer ${
                       imageSize === sz
                         ? "bg-white dark:bg-[#151A18] text-[#14532D] dark:text-[#6EE7B7] shadow-xs"
                         : "text-[#57534E] dark:text-[#A8A29E]"
@@ -228,7 +228,7 @@ export const VerseArtStudioView: React.FC<VerseArtStudioViewProps> = ({
           )}
 
           <div className="space-y-2">
-            <label className="block text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
+            <label className="block text-sm font-bold text-[#1C1917] dark:text-[#F2EFE9]">
               {t("نسبة الأبعاد (Aspect Ratio)", "Aspect Ratio")}
             </label>
             <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-[#F3EFE6] dark:bg-[#1B221F] border border-[#E5DEC9] dark:border-[#242C29]">
@@ -271,10 +271,10 @@ export const VerseArtStudioView: React.FC<VerseArtStudioViewProps> = ({
           {gallery.length === 0 ? (
             <div className="p-12 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] text-center space-y-3">
               <ImageIcon className="w-10 h-10 mx-auto text-[#855E2A] dark:text-[#D4AF37]" />
-              <h2 className="font-serif-ar text-lg font-bold text-[#1C1917] dark:text-[#F2EFE9]">
+              <h2 className="font-serif-ar text-xl font-extrabold text-[#1C1917] dark:text-[#F2EFE9]">
                 {t("معرض اللوحات المولّدة", "Generated Artwork Gallery")}
               </h2>
-              <p className="text-xs text-[#57534E] dark:text-[#A8A29E] max-w-md mx-auto leading-relaxed">
+              <p className="text-sm text-[#57534E] dark:text-[#A8A29E] max-w-md mx-auto leading-relaxed">
                 {t(
                   "اختر القالب أو اكتب وصفاً ثم اضغط على توليد اللوحة لإنشاء عمل فني إسلامي عالي الجودة وحفظه مباشرة.",
                   "Choose a preset or enter a custom prompt, then click Generate Artwork to create and download high-resolution Islamic art."
