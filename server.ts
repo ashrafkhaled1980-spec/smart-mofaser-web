@@ -2715,7 +2715,7 @@ out center tags 180;`;
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: { server: httpServer },
+        hmr: false,
         watch: null,
       },
       appType: "spa",

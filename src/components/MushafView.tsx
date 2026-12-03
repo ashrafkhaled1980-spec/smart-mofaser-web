@@ -141,6 +141,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
   });
 
   const currentPage = controlledPage ?? internalPage;
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
   const onPageChangeRef = useRef(onPageChange);
   onPageChangeRef.current = onPageChange;
   const onUpdateLastReadRef = useRef(onUpdateLastRead);
@@ -148,12 +150,12 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
   const setCurrentPage = useCallback(
     (updater: number | ((prev: number) => number)) => {
-      setInternalPage((prev) => {
-        const base = controlledPage ?? prev;
-        const next = typeof updater === "function" ? updater(base) : updater;
-        onPageChangeRef.current?.(next);
-        return next;
-      });
+      const next =
+        typeof updater === "function" ? updater(currentPageRef.current) : updater;
+      if (controlledPage === undefined) {
+        setInternalPage(next);
+      }
+      onPageChangeRef.current?.(next);
     },
     [controlledPage]
   );
@@ -273,6 +275,141 @@ export const MushafView: React.FC<MushafViewProps> = ({
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  // Fullscreen state tracking for immersive Mushaf reading (Web + Capacitor Android)
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
+    if (typeof document === "undefined") return false;
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
+  });
+  const attemptedAutoFullscreenRef = useRef(false);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement));
+    };
+    syncFullscreen();
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    document.addEventListener("webkitfullscreenchange", syncFullscreen);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+      document.removeEventListener("webkitfullscreenchange", syncFullscreen);
+    };
+  }, []);
+
+  const ensureFullscreenOnce = useCallback(() => {
+    if (attemptedAutoFullscreenRef.current || typeof document === "undefined") return;
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    if (document.fullscreenElement ?? doc.webkitFullscreenElement) {
+      attemptedAutoFullscreenRef.current = true;
+      return;
+    }
+    attemptedAutoFullscreenRef.current = true;
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (typeof el.requestFullscreen === "function") {
+        void Promise.resolve(el.requestFullscreen({ navigationUI: "hide" })).catch(() => {});
+      } else if (typeof el.webkitRequestFullscreen === "function") {
+        void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+      }
+    } catch {
+      // Ignore if fullscreen is unavailable
+    }
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (typeof document === "undefined") return;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const active = Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
+    try {
+      if (active) {
+        if (typeof document.exitFullscreen === "function") {
+          void Promise.resolve(document.exitFullscreen()).catch(() => {});
+        } else if (typeof doc.webkitExitFullscreen === "function") {
+          void Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
+        }
+      } else {
+        const el = document.documentElement as HTMLElement & {
+          webkitRequestFullscreen?: () => Promise<void> | void;
+        };
+        if (typeof el.requestFullscreen === "function") {
+          void Promise.resolve(el.requestFullscreen({ navigationUI: "hide" })).catch(() => {});
+        } else if (typeof el.webkitRequestFullscreen === "function") {
+          void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore if fullscreen is unavailable
+    }
+  }, []);
+
+  // Keep screen awake while reading in the Mushaf
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("wakeLock" in navigator) || !navigator.wakeLock) {
+      return;
+    }
+
+    let cancelled = false;
+    let requesting = false;
+    let sentinel: WakeLockSentinel | null = null;
+
+    const acquireWakeLock = async () => {
+      if (cancelled || requesting) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (sentinel && !sentinel.released) return;
+
+      requesting = true;
+      try {
+        const nextSentinel = await navigator.wakeLock.request("screen");
+        if (cancelled) {
+          void nextSentinel.release().catch(() => {});
+          return;
+        }
+        sentinel = nextSentinel;
+        nextSentinel.addEventListener(
+          "release",
+          () => {
+            if (sentinel === nextSentinel) {
+              sentinel = null;
+            }
+          },
+          { once: true }
+        );
+      } catch {
+        // Ignore if battery saver / OS policy / unsupported context blocks wake lock
+      } finally {
+        requesting = false;
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        void acquireWakeLock();
+      }
+    };
+
+    void acquireWakeLock();
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    window.addEventListener("pageshow", handleVisibilityOrFocus);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      window.removeEventListener("pageshow", handleVisibilityOrFocus);
+      if (sentinel && !sentinel.released) {
+        void sentinel.release().catch(() => {});
+      }
+      sentinel = null;
     };
   }, []);
 
@@ -1386,6 +1523,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
           onExitToMain={() => {
             onNavigateSection?.("muadhin");
           }}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={handleToggleFullscreen}
+          onEnsureFullscreen={ensureFullscreenOnce}
           highlightedGlobalAyahNumber={highlightedGlobalAyah}
           playingGlobalAyahNumber={playingGlobalAyah}
           isAudioPlaying={isPlaying}
@@ -1425,7 +1565,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
         />
       ) : (
         /* Mode 2: Study & Tafsir View */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start pb-16">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start p-4 sm:p-6 pb-16 w-full min-h-[100dvh]">
           <aside className="lg:col-span-4 xl:col-span-3 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] overflow-hidden lg:sticky lg:top-20">
             <div className="p-4 border-b border-[#E5DEC9] dark:border-[#242C29] space-y-3">
               <div className="flex items-center justify-between">
@@ -1539,6 +1679,15 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection?.("muadhin")}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] hover:bg-[#F3EFE6] dark:hover:bg-[#1B221F] cursor-pointer"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    {t("الرئيسية", "Home")}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setViewMode("mushaf")}

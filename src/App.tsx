@@ -50,10 +50,63 @@ import {
   showMobilePrayerNotification,
 } from "./utils/prayerNotifications";
 
+type FullscreenDoc = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+
+type FullscreenElem = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
+function getAppFullscreenElement(): Element | null {
+  if (typeof document === "undefined") return null;
+  const doc = document as FullscreenDoc;
+  return document.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+async function requestAppFullscreen(): Promise<void> {
+  if (typeof document === "undefined" || getAppFullscreenElement()) return;
+  const el = document.documentElement as FullscreenElem;
+  try {
+    if (typeof el.requestFullscreen === "function") {
+      await el.requestFullscreen({ navigationUI: "hide" });
+    } else if (typeof el.webkitRequestFullscreen === "function") {
+      await el.webkitRequestFullscreen();
+    }
+  } catch {
+    // Ignore if user gesture is missing or WebView restricts fullscreen API
+  }
+}
+
+async function exitAppFullscreen(): Promise<void> {
+  if (typeof document === "undefined" || !getAppFullscreenElement()) return;
+  const doc = document as FullscreenDoc;
+  try {
+    if (typeof document.exitFullscreen === "function") {
+      await document.exitFullscreen();
+    } else if (typeof doc.webkitExitFullscreen === "function") {
+      await doc.webkitExitFullscreen();
+    }
+  } catch {
+    // Ignore exit failures
+  }
+}
+
 function AppContent() {
   const { lang, t } = useLanguage();
   const [activeSection, setActiveSection] = useState<AppSection>("muadhin");
+  const activeSectionRef = useRef<AppSection>(activeSection);
+  activeSectionRef.current = activeSection;
   const [now, setNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    if (activeSection === "mushaf") {
+      void requestAppFullscreen();
+    } else {
+      void exitAppFullscreen();
+    }
+  }, [activeSection]);
 
   // Theme
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -631,6 +684,12 @@ function AppContent() {
   }, [lastRead]);
 
   useEffect(() => {
+    if (mushafPage >= 1 && mushafPage <= 604) {
+      localStorage.setItem("noor_last_page", String(mushafPage));
+    }
+  }, [mushafPage]);
+
+  useEffect(() => {
     localStorage.setItem("noor_bookmarks", JSON.stringify(bookmarks));
   }, [bookmarks]);
 
@@ -739,12 +798,11 @@ function AppContent() {
   const handleOpenSurah = useCallback((surahNumber: number, ayahNumber = 1, pageNumber?: number) => {
     setSelectedSurahNumber(surahNumber);
     setSelectedAyahNumber(ayahNumber);
-    setActiveSection((prevSection) => {
-      if (prevSection !== "mushaf" || pageNumber) {
-        setMushafPage(pageNumber ?? SURAH_START_PAGES[surahNumber] ?? 1);
-      }
-      return "mushaf";
-    });
+    if (activeSectionRef.current !== "mushaf" || pageNumber !== undefined) {
+      setMushafPage(pageNumber ?? SURAH_START_PAGES[surahNumber] ?? 1);
+    }
+    setActiveSection("mushaf");
+    void requestAppFullscreen();
   }, []);
 
   const handleUpdateLastRead = useCallback((surahNumber: number, ayahNumber: number) => {
@@ -821,11 +879,16 @@ function AppContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FBF9F5] text-[#1C1917] dark:bg-[#0D1110] dark:text-[#F2EFE9] transition-colors duration-200">
-      <TopNav
-        activeSection={activeSection}
-        onNavigate={setActiveSection}
-        onResumeReading={() => setActiveSection("mushaf")}
-      />
+      {activeSection !== "mushaf" && (
+        <TopNav
+          activeSection={activeSection}
+          onNavigate={setActiveSection}
+          onResumeReading={() => {
+            setActiveSection("mushaf");
+            void requestAppFullscreen();
+          }}
+        />
+      )}
 
       <MosqueFinderModal
         open={mosqueFinderOpen}
@@ -912,7 +975,13 @@ function AppContent() {
         </div>
       )}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+      <main
+        className={
+          activeSection === "mushaf"
+            ? "flex-1 w-full min-h-[100dvh]"
+            : "flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6"
+        }
+      >
         {activeSection === "muadhin" && (
           <MuadhinView
             now={now}
@@ -973,6 +1042,7 @@ function AppContent() {
             isDark={isDark}
             onToggleTheme={() => setIsDark((d) => !d)}
             lastRead={lastRead}
+            mushafPage={mushafPage}
             completedJuz={completedJuz}
             onToggleJuz={handleToggleJuz}
             bookmarks={bookmarks}
@@ -1021,53 +1091,55 @@ function AppContent() {
         )}
       </main>
 
-      <footer className="border-t border-[#E5DEC9] dark:border-[#242C29] py-6 px-4 sm:px-6 lg:px-8 mt-auto">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-[#78716C] dark:text-[#A8A29E]">
-          <span>
-            {t(
-              "مؤذن ومصحف المفسر الذكي · مواقيت فلكية دقيقة ومصحف وتفسير ميسّر ووسيط",
-              "Muadhin & Mushaf Al-Mufassir · Accurate Astronomical Prayer Times, Quran & Tafsir"
-            )}
-          </span>
-          <div className="flex flex-wrap items-center gap-4">
-            <button
-              type="button"
-              onClick={() => setActiveSection("muadhin")}
-              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
-            >
-              {t("المواقيت", "Prayer Times")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection("mushaf")}
-              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
-            >
-              {t("المصحف", "Mushaf")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMosqueFinderOpen(true)}
-              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
-            >
-              {t("أقرب مسجد", "Nearest Mosque")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection("qibla_adhkar")}
-              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
-            >
-              {t("الأذكار والقبلة", "Qibla & Adhkar")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection("scholar")}
-              className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
-            >
-              {t("المُفسّر الذكي", "AI Scholar")}
-            </button>
+      {activeSection !== "mushaf" && (
+        <footer className="border-t border-[#E5DEC9] dark:border-[#242C29] py-6 px-4 sm:px-6 lg:px-8 mt-auto">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-[#78716C] dark:text-[#A8A29E]">
+            <span>
+              {t(
+                "مؤذن ومصحف المفسر الذكي · مواقيت فلكية دقيقة ومصحف وتفسير ميسّر ووسيط",
+                "Muadhin & Mushaf Al-Mufassir · Accurate Astronomical Prayer Times, Quran & Tafsir"
+              )}
+            </span>
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setActiveSection("muadhin")}
+                className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+              >
+                {t("المواقيت", "Prayer Times")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection("mushaf")}
+                className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+              >
+                {t("المصحف", "Mushaf")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMosqueFinderOpen(true)}
+                className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+              >
+                {t("أقرب مسجد", "Nearest Mosque")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection("qibla_adhkar")}
+                className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+              >
+                {t("الأذكار والقبلة", "Qibla & Adhkar")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection("scholar")}
+                className="hover:text-[#1C1917] dark:hover:text-[#F2EFE9] cursor-pointer"
+              >
+                {t("المُفسّر الذكي", "AI Scholar")}
+              </button>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 }

@@ -90,6 +90,7 @@ interface MuadhinViewProps {
   isDark: boolean;
   onToggleTheme: () => void;
   lastRead: { surahNumber: number; ayahNumber: number };
+  mushafPage?: number;
   completedJuz: number[];
   onToggleJuz: (juz: number) => void;
   bookmarks: BookmarkEntry[];
@@ -134,6 +135,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   isDark,
   onToggleTheme,
   lastRead,
+  mushafPage,
   completedJuz,
   onToggleJuz,
   bookmarks,
@@ -1333,7 +1335,8 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
                 {t("الآية", "Ayah")} {lastRead.ayahNumber}
               </h3>
               <p className="text-[11px] text-[#57534E] dark:text-[#A8A29E] mt-0.5">
-                {t("الجزء", "Juz")} {lastSurahMeta.juzStart} ·{" "}
+                {t("الجزء", "Juz")} {lastSurahMeta.juzStart}
+                {mushafPage ? ` · ${t("صفحة", "Page")} ${mushafPage}` : ""} ·{" "}
                 {t("المحفوظات:", "Bookmarks:")} {bookmarks.length}
               </p>
             </div>
@@ -1341,7 +1344,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => onOpenSurah(lastRead.surahNumber, lastRead.ayahNumber)}
+              onClick={() => onOpenSurah(lastRead.surahNumber, lastRead.ayahNumber, mushafPage)}
               className="px-3 py-1.5 text-xs font-medium rounded-lg bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] cursor-pointer"
             >
               {t("فتح في المصحف", "Open in Mushaf")}

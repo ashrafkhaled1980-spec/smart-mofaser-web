@@ -5,8 +5,10 @@ import {
   Home,
   Image as ImageIcon,
   Languages,
+  Maximize2,
   Menu,
   MessageSquareText,
+  Minimize2,
   Pause,
   Play,
   Search,
@@ -36,6 +38,9 @@ interface MushafBookPageProps {
   onOpenBookmarksDrawer: () => void;
   onOpenSearchDrawer: () => void;
   onExitToMain: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
+  onEnsureFullscreen?: () => void;
   // Audio & Ayah interactions
   highlightedGlobalAyahNumber?: number | null;
   playingGlobalAyahNumber: number | null;
@@ -161,6 +166,9 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
   onOpenBookmarksDrawer,
   onOpenSearchDrawer,
   onExitToMain,
+  isFullscreen = false,
+  onToggleFullscreen,
+  onEnsureFullscreen,
   highlightedGlobalAyahNumber,
   playingGlobalAyahNumber,
   isAudioPlaying,
@@ -430,7 +438,9 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
       el.style.lineHeight = `${lineSlot}px`;
     });
 
-    const idealBookW = Math.round(targetHeight * 0.68) + Math.max(0, fontScaleOffset) * 24;
+    const idealBookW =
+      Math.round(targetHeight * (expandedWriting ? 0.88 : 0.76)) +
+      Math.max(0, fontScaleOffset) * 24;
     let chosenColW = Math.min(innerW, Math.max(Math.min(innerW, 280), idealBookW));
     const maxFont = Math.min(46, Math.max(16, Math.floor(lineSlot * 0.78) + Math.max(0, fontScaleOffset)));
 
@@ -839,6 +849,9 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
     <div
       ref={swipeRootRef}
       dir="rtl"
+      onPointerDownCapture={() => {
+        onEnsureFullscreen?.();
+      }}
       onClick={() => {
         if (ribbonMenuOpen) setRibbonMenuOpen(false);
       }}
@@ -847,7 +860,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
         onToggleExpandedWriting();
       }}
       style={{ touchAction: "pan-y", overscrollBehaviorX: "none" }}
-      className="fixed inset-0 z-40 overflow-hidden select-none bg-[#FAF7F0] flex flex-col"
+      className="fixed inset-0 z-50 w-screen h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] overflow-hidden select-none bg-[#FAF7F0] flex flex-col"
     >
       {expandedWriting && (
         <button
@@ -939,7 +952,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
       {/* TOP BORDER STRIP */}
       {!expandedWriting && (
         <div
-          className="relative h-[34px] w-full shrink-0 border-b border-[#593315] flex items-stretch justify-between px-4 sm:px-14 gap-1.5"
+          className="relative h-[34px] w-full shrink-0 border-b border-[#593315] flex items-stretch justify-between px-1.5 sm:px-10 gap-1"
           style={{
             backgroundImage: TOP_BOTTOM_BORDER_SVG,
             backgroundRepeat: "repeat-x",
@@ -955,7 +968,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
               onOpenControlsDrawer();
             }}
             title={t("اضغط لفتح الفهرس والمؤذن والإعدادات", "Open index, settings & offline")}
-            className="h-full px-2.5 sm:px-6 flex items-center justify-center bg-[#FAF7F0] border-x border-b border-[#593315] rounded-b-2xl text-xs sm:text-sm font-serif-ar font-bold text-[#1A1008] hover:bg-[#F3E9D2] transition-colors cursor-pointer z-20 truncate max-w-[96px] sm:max-w-none"
+            className="h-full px-2 sm:px-6 flex items-center justify-center bg-[#FAF7F0] border-x border-b border-[#593315] rounded-b-2xl text-[11px] sm:text-sm font-serif-ar font-bold text-[#1A1008] hover:bg-[#F3E9D2] transition-colors cursor-pointer z-20 truncate max-w-[74px] sm:max-w-none"
           >
             {headerInfo.juzLabel}
           </button>
@@ -970,10 +983,10 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
               }}
               title={t("الخروج إلى واجهة التطبيق الرئيسية", "Return to main app")}
               aria-label={t("العودة لواجهة التطبيق الرئيسية", "Return to main")}
-              className="px-2 sm:px-3 flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#14532D] hover:bg-[#F3E9D2] transition-colors cursor-pointer"
+              className="px-1.5 sm:px-3 flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#14532D] hover:bg-[#F3E9D2] transition-colors cursor-pointer"
             >
               <Home className="w-3.5 h-3.5 shrink-0" />
-              <span>{t("الرئيسية", "Home")}</span>
+              <span className="hidden sm:inline">{t("الرئيسية", "Home")}</span>
             </button>
             <div className="w-px bg-[#593315]/30 my-1.5" />
             <button
@@ -1037,6 +1050,35 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
             >
               <Menu className="w-3.5 h-3.5" />
             </button>
+            {onToggleFullscreen && (
+              <>
+                <div className="w-px bg-[#593315]/30 my-1.5" />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFullscreen();
+                  }}
+                  title={
+                    isFullscreen
+                      ? t("إظهار أشرطة النظام", "Exit system fullscreen")
+                      : t("ملء الشاشة بالكامل", "Full screen")
+                  }
+                  aria-label={
+                    isFullscreen
+                      ? t("إظهار أشرطة النظام", "Exit system fullscreen")
+                      : t("ملء الشاشة بالكامل", "Full screen")
+                  }
+                  className="px-2 sm:px-2.5 flex items-center justify-center text-[#14532D] hover:bg-[#F3E9D2] transition-colors cursor-pointer"
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </>
+            )}
           </div>
 
           {/* Left Cartouche: Surah Name */}
@@ -1047,7 +1089,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
               onOpenControlsDrawer();
             }}
             title={t("اضغط لفتح فهرس السور والمؤذن والإعدادات", "Open Surah index & settings")}
-            className="h-full px-2.5 sm:px-6 flex items-center justify-center bg-[#FAF7F0] border-x border-b border-[#593315] rounded-b-2xl text-xs sm:text-sm font-serif-ar font-bold text-[#1A1008] hover:bg-[#F3E9D2] transition-colors cursor-pointer z-20 truncate max-w-[96px] sm:max-w-none"
+            className="h-full px-2 sm:px-6 flex items-center justify-center bg-[#FAF7F0] border-x border-b border-[#593315] rounded-b-2xl text-[11px] sm:text-sm font-serif-ar font-bold text-[#1A1008] hover:bg-[#F3E9D2] transition-colors cursor-pointer z-20 truncate max-w-[74px] sm:max-w-none"
           >
             {headerInfo.surahLabel}
           </button>
@@ -1059,7 +1101,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
         {!expandedWriting && (
           <div
             aria-hidden="true"
-            className="w-[18px] sm:w-[24px] shrink-0 border-l border-[#593315]"
+            className="w-[12px] sm:w-[18px] shrink-0 border-l border-[#593315]"
             style={{
               backgroundImage: SIDE_BORDER_SVG,
               backgroundRepeat: "repeat-y",
@@ -1123,7 +1165,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
             className={`relative flex-1 min-h-0 flex flex-col ${
               readingScript === "en" ? "overflow-y-auto" : "overflow-hidden"
             } ${
-              expandedWriting ? "px-2.5 sm:px-8 py-1" : "px-3 sm:px-8 py-1.5 sm:py-2"
+              expandedWriting ? "px-1.5 sm:px-4 py-0.5" : "px-2 sm:px-5 py-1"
             }`}
           >
             <div
@@ -1139,11 +1181,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                 className="pointer-events-none absolute inset-0 z-20 opacity-0"
               />
 
-              <div
-                className={`w-full mx-auto ${
-                  expandedWriting ? "max-w-[1140px]" : "max-w-[920px]"
-                }`}
-              >
+              <div className="w-full mx-auto max-w-full">
                 {loading ? (
                   <div className="space-y-3 py-4 px-2">
                     {Array.from({ length: 14 }).map((_, i) => (
@@ -1385,7 +1423,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                       : "12px 0 28px rgba(44, 24, 10, 0.25)",
                 }}
                 className={`pointer-events-none absolute inset-0 z-30 bg-[#FAF7F0] flex flex-col justify-center overflow-hidden ${
-                  expandedWriting ? "px-2.5 sm:px-8 py-1" : "px-3 sm:px-8 py-1.5 sm:py-2"
+                  expandedWriting ? "px-1.5 sm:px-4 py-0.5" : "px-2 sm:px-5 py-1"
                 }`}
               >
                 <div
@@ -1405,7 +1443,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
                   className={`mx-auto ${
                     turningLeaf.pageNumber >= 3 && turningLeaf.lineHeight ? "" : "space-y-1.5"
                   } ${
-                    turningLeaf.colWidth ? "" : expandedWriting ? "w-full max-w-[1140px]" : "w-full max-w-[920px]"
+                    turningLeaf.colWidth ? "" : "w-full max-w-full"
                   }`}
                 >
                   {turningLeaf.sections.map((section) => {
@@ -1480,7 +1518,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
         {!expandedWriting && (
           <div
             aria-hidden="true"
-            className="w-[18px] sm:w-[24px] shrink-0 border-r border-[#593315]"
+            className="w-[12px] sm:w-[18px] shrink-0 border-r border-[#593315]"
             style={{
               backgroundImage: SIDE_BORDER_SVG,
               backgroundRepeat: "repeat-y",

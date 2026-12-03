@@ -1,0 +1,85 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Prepare icon asset
+        run: |
+          mkdir -p assets
+          if [ -f "public/icon.png" ]; then
+            cp public/icon.png assets/icon.png
+          elif [ -f "public/logo.png" ]; then
+            cp public/logo.png assets/icon.png
+          elif [ -f "icon.png" ]; then
+            cp icon.png assets/icon.png
+          fi
+
+      - name: Setup Capacitor Android
+        run: |
+          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets
+          if [ ! -d "android" ]; then
+            npx cap init "Smart Mufaser" "com.smartmufaser.app" --web-dir=dist
+            npx cap add android
+          fi
+          if [ -f "assets/icon.png" ]; then
+            npx @capacitor/assets generate --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' --android
+          fi
+          npx cap sync android
+
+      - name: Ensure Android permissions
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            python3 -c '
+p = "'"$MANIFEST"'"
+s = open(p, encoding="utf-8").read()
+perms = [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION"
+]
+for perm in perms:
+    tag = f"<uses-permission android:name=\"{perm}\" />"
+    if tag not in s:
+        s = s.replace("<application", f"{tag}\n    <application", 1)
+open(p, "w", encoding="utf-8").write(s)
+'
+          fi
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-mofaser-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

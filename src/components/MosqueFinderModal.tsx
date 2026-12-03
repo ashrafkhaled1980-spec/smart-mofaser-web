@@ -65,6 +65,20 @@ interface PhotonFeature {
   };
 }
 
+interface NominatimItem {
+  place_id?: number;
+  osm_type?: string;
+  osm_id?: number;
+  lat?: string;
+  lon?: string;
+  category?: string;
+  type?: string;
+  display_name?: string;
+  name?: string;
+  namedetails?: Record<string, string>;
+  extratags?: Record<string, string>;
+}
+
 const OVERPASS_MIRRORS = [
   "https://overpass-api.de/api/interpreter",
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
@@ -349,6 +363,173 @@ async function fetchMosquesFromPhoton(
 
     if (qLower) {
       const haystack = `${name} ${address}`.toLowerCase();
+      if (!haystack.includes(qLower)) continue;
+    }
+
+    candidates.push({
+      id,
+      name,
+      hasExplicitName,
+      address,
+      latitude: pLat,
+      longitude: pLng,
+      distanceMeters,
+      osmUri: `https://www.openstreetmap.org/?mlat=${pLat}&mlon=${pLng}#map=18/${pLat}/${pLng}`,
+      directionsUri: `https://www.google.com/maps/dir/?api=1&destination=${pLat},${pLng}`,
+    });
+  }
+
+  candidates.sort((a, b) => {
+    if (a.hasExplicitName !== b.hasExplicitName) return a.hasExplicitName ? -1 : 1;
+    return a.distanceMeters - b.distanceMeters;
+  });
+
+  const deduped: Candidate[] = [];
+  for (const cand of candidates) {
+    const isDup = deduped.some((existing) => {
+      const gap = haversineMeters(existing.latitude, existing.longitude, cand.latitude, cand.longitude);
+      if (gap < 35) return true;
+      if (gap < 120 && existing.name.toLowerCase() === cand.name.toLowerCase()) return true;
+      return false;
+    });
+    if (!isDup) deduped.push(cand);
+  }
+
+  return {
+    mosques: deduped
+      .sort((a, b) => a.distanceMeters - b.distanceMeters)
+      .map(({ hasExplicitName: _ignored, ...rest }) => rest),
+    succeeded,
+    timedOut,
+  };
+}
+
+async function fetchMosquesFromNominatim(
+  lat: number,
+  lng: number,
+  radiusMeters: number,
+  lang: "ar" | "en",
+  textQuery: string
+): Promise<{ mosques: MosquePlace[]; succeeded: boolean; timedOut: boolean }> {
+  const q = textQuery.trim();
+  const qLower = q.toLowerCase();
+  const dLat = radiusMeters / 111320;
+  const dLon = radiusMeters / (111320 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+  const viewbox = `${(lng - dLon).toFixed(5)},${(lat + dLat).toFixed(5)},${(lng + dLon).toFixed(5)},${(lat - dLat).toFixed(5)}`;
+
+  let succeeded = false;
+  let timedOut = false;
+
+  const queryNominatim = async (term: string, limit = 40): Promise<NominatimItem[]> => {
+    const { signal, cleanup } = createTimeoutSignal(9000);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
+        term
+      )}&viewbox=${viewbox}&bounded=1&limit=${limit}&extratags=1&namedetails=1&accept-language=${
+        lang === "en" ? "en,ar" : "ar,en"
+      }`;
+      const res = await fetch(url, { signal });
+      if (!res.ok) {
+        if (res.status === 504 || res.status === 408 || res.status === 429) timedOut = true;
+        return [];
+      }
+      const data = (await res.json().catch(() => null)) as unknown;
+      if (Array.isArray(data)) {
+        succeeded = true;
+        return data as NominatimItem[];
+      }
+      return [];
+    } catch (err) {
+      if (isTimeoutError(err)) timedOut = true;
+      return [];
+    } finally {
+      cleanup();
+    }
+  };
+
+  const collected: NominatimItem[] = [];
+  if (q) {
+    collected.push(...(await queryNominatim(q, 35)));
+    if (collected.length === 0) {
+      await new Promise((r) => window.setTimeout(r, 200));
+      collected.push(...(await queryNominatim("[amenity=place_of_worship]", 40)));
+    }
+  } else {
+    collected.push(...(await queryNominatim("[amenity=place_of_worship]", 45)));
+    if (collected.length < 4) {
+      await new Promise((r) => window.setTimeout(r, 200));
+      collected.push(...(await queryNominatim("mosque", 35)));
+    }
+  }
+
+  interface Candidate extends MosquePlace {
+    hasExplicitName: boolean;
+  }
+
+  const candidates: Candidate[] = [];
+  const seenIds = new Set<string>();
+
+  for (let idx = 0; idx < collected.length; idx++) {
+    const item = collected[idx];
+    const pLat = Number(item.lat);
+    const pLng = Number(item.lon);
+    if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) continue;
+
+    const id =
+      item.osm_type && item.osm_id
+        ? `nom-${item.osm_type}-${item.osm_id}`
+        : `nom-${item.place_id || idx}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const distanceMeters = haversineMeters(lat, lng, pLat, pLng);
+    if (distanceMeters > radiusMeters) continue;
+
+    const religion = item.extratags?.religion?.trim().toLowerCase();
+    const buildingTag = item.extratags?.building?.trim().toLowerCase();
+    const isPlaceOfWorship = item.category === "amenity" && item.type === "place_of_worship";
+    const isBuildingMosque =
+      buildingTag === "mosque" || (item.category === "building" && item.type === "mosque");
+
+    const nd = item.namedetails || {};
+    const rawName = (
+      lang === "en"
+        ? nd["name:en"] || item.name || nd.name || nd["name:ar"]
+        : nd["name:ar"] || item.name || nd.name || nd["name:en"]
+    )?.trim();
+
+    if (religion && religion !== "muslim") continue;
+    if (!religion && !isBuildingMosque) {
+      if (!isPlaceOfWorship || !rawName || !MOSQUE_KEYWORD_RE.test(rawName)) {
+        continue;
+      }
+    }
+
+    const displayParts = (item.display_name || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const cleanAddressParts = displayParts
+      .filter((part) => !rawName || part.toLowerCase() !== rawName.toLowerCase())
+      .slice(0, 3);
+    const address = cleanAddressParts.join(lang === "en" ? ", " : "، ");
+
+    const hasExplicitName = Boolean(rawName);
+    const streetHint = cleanAddressParts[0];
+    const name =
+      rawName ||
+      (streetHint
+        ? lang === "en"
+          ? `Mosque (${streetHint})`
+          : `مسجد (${streetHint})`
+        : lang === "en"
+        ? "Mosque (OpenStreetMap)"
+        : "مسجد (OpenStreetMap)");
+
+    if (qLower) {
+      const haystack = `${name} ${nd["name:ar"] || ""} ${nd["name:en"] || ""} ${
+        item.display_name || ""
+      }`.toLowerCase();
       if (!haystack.includes(qLower)) continue;
     }
 
@@ -678,9 +859,33 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
           // Overpass mirrors returned 0 or timed out/failed; proceed to fallbacks below
         }
 
-        // 2. On Web (not inside standalone APK), try same-origin Express backend (Overpass + Nominatim)
+        // 2. Direct frontend Photon fallback (works directly inside Capacitor Android APK and browsers with zero backend)
+        if (parsed.length === 0) {
+          const photonRes = await fetchMosquesFromPhoton(lat, lng, radius, lang, query);
+          if (photonRes.timedOut) hadTimeout = true;
+          if (photonRes.succeeded) {
+            anyProviderSucceeded = true;
+          }
+          if (photonRes.mosques.length > 0) {
+            parsed = photonRes.mosques;
+          }
+        }
+
+        // 3. Direct frontend Nominatim fallback if Overpass & Photon returned 0 or failed
+        if (parsed.length === 0) {
+          const nomRes = await fetchMosquesFromNominatim(lat, lng, radius, lang, query);
+          if (nomRes.timedOut) hadTimeout = true;
+          if (nomRes.succeeded) {
+            anyProviderSucceeded = true;
+          }
+          if (nomRes.mosques.length > 0) {
+            parsed = nomRes.mosques;
+          }
+        }
+
+        // 4. Optional Web-only server fallback when running alongside local backend (never called inside APK)
         if (parsed.length === 0 && !isNativeApp) {
-          const { signal, cleanup } = createTimeoutSignal(25000);
+          const { signal, cleanup } = createTimeoutSignal(22000);
           try {
             const proxyRes = await fetch("/api/mosques/nearby", {
               method: "POST",
@@ -712,18 +917,6 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
             }
           } finally {
             cleanup();
-          }
-        }
-
-        // 3. Direct client-side OpenStreetMap Photon fallback (essential for Capacitor Android APK where /api/* does not exist, and backup on Web)
-        if (parsed.length === 0) {
-          const photonRes = await fetchMosquesFromPhoton(lat, lng, radius, lang, query);
-          if (photonRes.timedOut) hadTimeout = true;
-          if (photonRes.succeeded) {
-            anyProviderSucceeded = true;
-          }
-          if (photonRes.mosques.length > 0) {
-            parsed = photonRes.mosques;
           }
         }
 
@@ -1011,14 +1204,16 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
     [searchCenter.lat, searchCenter.lng]
   );
 
+  const isAndroidDevice = Capacitor.getPlatform() === "android";
+
   const deviceMapsUrl = useMemo(() => {
-    const qTerm = textQuery.trim()
-      ? textQuery.trim()
-      : lang === "en"
-      ? "mosque"
-      : "مسجد";
+    const baseWord = lang === "en" ? "mosque" : "مسجد";
+    const qTerm = textQuery.trim() ? `${baseWord} ${textQuery.trim()}` : baseWord;
+    if (isAndroidDevice) {
+      return `geo:${searchCenter.lat},${searchCenter.lng}?q=${encodeURIComponent(qTerm)}`;
+    }
     return `https://www.google.com/maps/search/${encodeURIComponent(qTerm)}/@${searchCenter.lat},${searchCenter.lng},15z`;
-  }, [lang, searchCenter.lat, searchCenter.lng, textQuery]);
+  }, [isAndroidDevice, lang, searchCenter.lat, searchCenter.lng, textQuery]);
 
   if (!open) return null;
 
@@ -1185,22 +1380,34 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
                 </div>
               )}
             </div>
-            <div className="flex items-center justify-between text-[11px] text-[#78716C] dark:text-[#A8A29E] px-1">
+            <div className="flex flex-wrap items-start justify-between gap-2 text-[11px] text-[#78716C] dark:text-[#A8A29E] px-1">
               <span>
                 {t(
                   "بيانات خرائط مجانية عبر OpenStreetMap و Overpass API",
                   "Free open-source data via OpenStreetMap & Overpass API"
                 )}
               </span>
-              <a
-                href={fallbackOsmSearchUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[#14532D] dark:text-[#6EE7B7] hover:underline"
-              >
-                {t("عرض المنطقة في OSM", "Open area in OSM")}
-                <ExternalLink className="w-3 h-3" />
-              </a>
+              <div className="flex flex-col items-end gap-1.5">
+                <a
+                  href={fallbackOsmSearchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#14532D] dark:text-[#6EE7B7] hover:underline"
+                >
+                  {t("عرض المنطقة في OSM", "Open area in OSM")}
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                <a
+                  href={deviceMapsUrl}
+                  target={isAndroidDevice ? undefined : "_blank"}
+                  rel={isAndroidDevice ? undefined : "noopener noreferrer"}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#14532D]/10 text-[#14532D] dark:bg-[#10B981]/15 dark:text-[#6EE7B7] font-semibold hover:bg-[#14532D]/20 transition-colors"
+                >
+                  <MapPin className="w-3 h-3" />
+                  {t("فتح البحث في خرائط الجهاز", "Open search in device Maps")}
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
             </div>
           </div>
 
@@ -1242,8 +1449,8 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
                   </button>
                   <a
                     href={deviceMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    target={isAndroidDevice ? undefined : "_blank"}
+                    rel={isAndroidDevice ? undefined : "noopener noreferrer"}
                     className="inline-flex items-center gap-1.5 text-[#14532D] dark:text-[#6EE7B7] font-semibold underline"
                   >
                     {t("فتح البحث في خرائط الجهاز", "Open search in device Maps")}
@@ -1271,8 +1478,8 @@ export const MosqueFinderModal: React.FC<MosqueFinderModalProps> = ({
                   </button>
                   <a
                     href={deviceMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    target={isAndroidDevice ? undefined : "_blank"}
+                    rel={isAndroidDevice ? undefined : "noopener noreferrer"}
                     className="inline-flex items-center gap-1.5 text-[#14532D] dark:text-[#6EE7B7] font-semibold underline"
                   >
                     {t("فتح البحث في خرائط الجهاز", "Open search in device Maps")}
