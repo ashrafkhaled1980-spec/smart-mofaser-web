@@ -36,14 +36,14 @@ jobs:
           fi
 
       - name: Install dependencies
-        run: npm ci || npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build web app
         run: npm run build
 
       - name: Install and setup Capacitor Android
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android --no-save
+          npm install @capacitor/core @capacitor/cli @capacitor/android --no-save --legacy-peer-deps
           if [ ! -f "capacitor.config.ts" ] && [ ! -f "capacitor.config.json" ]; then
             npx cap init "Smart Mufaser" "com.almufassir.muadhin" --web-dir=dist
           fi
