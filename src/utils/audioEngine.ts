@@ -39,11 +39,23 @@ const SILENT_WAV_DATA_URI =
 
 let sharedAudioCtx: AudioContext | null = null;
 let reusableAdhanAudio: HTMLAudioElement | null = null;
+let reusableReminderAudio: HTMLAudioElement | null = null;
 let activeTtsAudio: HTMLAudioElement | null = null;
 let adhanMonitorTimer: number | null = null;
 let adhanIsPlaying = false;
 let audioUnlocked = false;
 let unlockListenerAttached = false;
+
+const REMINDER_AUDIO_PATHS: Record<PrayerKey, string> = {
+  fajr: "/audio/reminder-fajr.mp3",
+  sunrise: "/audio/reminder-sunrise.mp3",
+  dhuhr: "/audio/reminder-dhuhr.mp3",
+  asr: "/audio/reminder-asr.mp3",
+  maghrib: "/audio/reminder-maghrib.mp3",
+  isha: "/audio/reminder-isha.mp3",
+};
+
+const SALAWAT_AUDIO_PATH = "/audio/reminder-salawat.mp3";
 
 const playbackListeners = new Set<(playing: boolean) => void>();
 
@@ -94,6 +106,15 @@ function getAdhanAudioElement(): HTMLAudioElement | null {
   return reusableAdhanAudio;
 }
 
+function getReminderAudioElement(): HTMLAudioElement | null {
+  if (typeof window === "undefined") return null;
+  if (!reusableReminderAudio) {
+    reusableReminderAudio = new Audio();
+    reusableReminderAudio.preload = "auto";
+  }
+  return reusableReminderAudio;
+}
+
 export function initAudioUnlock(): () => void {
   if (typeof window === "undefined" || unlockListenerAttached) {
     return () => {};
@@ -107,13 +128,32 @@ export function initAudioUnlock(): () => void {
       ctx.resume().catch(() => {});
     }
     const el = getAdhanAudioElement();
-    if (el && !adhanIsPlaying) {
+    const remEl = getReminderAudioElement();
+    if (remEl && remEl.paused && !remEl.src) {
+      remEl.muted = true;
+      remEl.src = SILENT_WAV_DATA_URI;
+      remEl
+        .play()
+        .then(() => {
+          if (remEl.src === SILENT_WAV_DATA_URI) {
+            remEl.pause();
+            remEl.currentTime = 0;
+          }
+          remEl.muted = false;
+        })
+        .catch(() => {
+          remEl.muted = false;
+        });
+    }
+    if (el && !adhanIsPlaying && !el.src) {
       el.muted = true;
       el.src = SILENT_WAV_DATA_URI;
       el.play()
         .then(() => {
-          el.pause();
-          el.currentTime = 0;
+          if (el.src === SILENT_WAV_DATA_URI) {
+            el.pause();
+            el.currentTime = 0;
+          }
           el.muted = false;
           audioUnlocked = true;
         })
@@ -187,6 +227,13 @@ export function stopActiveAudio(): void {
     reusableAdhanAudio.currentTime = 0;
     reusableAdhanAudio.volume = 1;
   }
+  if (reusableReminderAudio) {
+    reusableReminderAudio.onended = null;
+    reusableReminderAudio.onerror = null;
+    reusableReminderAudio.pause();
+    reusableReminderAudio.currentTime = 0;
+    reusableReminderAudio.volume = 1;
+  }
   if (activeTtsAudio) {
     activeTtsAudio.pause();
     activeTtsAudio.currentTime = 0;
@@ -205,6 +252,12 @@ export function stopActiveAudio(): void {
 }
 
 export function stopActiveTts(): void {
+  if (reusableReminderAudio) {
+    reusableReminderAudio.onended = null;
+    reusableReminderAudio.onerror = null;
+    reusableReminderAudio.pause();
+    reusableReminderAudio.currentTime = 0;
+  }
   if (activeTtsAudio) {
     activeTtsAudio.pause();
     activeTtsAudio.currentTime = 0;
@@ -475,25 +528,48 @@ export async function playPrePrayerReminderVoice(
 ): Promise<void> {
   const displayPhrase = getReminderPhraseForPrayer(prayerKey);
   const ttsPhrase = REMINDER_TTS_PHRASES[prayerKey] ?? displayPhrase;
-  const withChime = options?.playChimeFirst === true;
+  const localAudioPath = REMINDER_AUDIO_PATHS[prayerKey];
 
-  if (withChime) {
+  // Stop any previous TTS/reminder without waiting, keeping synchronous user-gesture lock intact
+  stopActiveTts();
+
+  if (options?.playChimeFirst === true) {
     playAdhanChime();
   }
 
-  // Speak immediately via browser speech synthesis for instant response on test click
-  speakArabicFallback(ttsPhrase);
-
-  const startMs = Date.now();
-  const ttsResult = await resolveCachedOrGeminiReminderAudio(prayerKey, ttsPhrase);
-
-  if (withChime) {
-    const elapsed = Date.now() - startMs;
-    if (elapsed < 850) {
-      await new Promise((r) => window.setTimeout(r, 850 - elapsed));
+  // 1. Primary path: Bundled offline MP3 spoken audio played synchronously on pre-unlocked HTMLAudioElement
+  const remEl = getReminderAudioElement();
+  if (remEl && localAudioPath) {
+    try {
+      remEl.muted = false;
+      remEl.volume = 1;
+      remEl.src = localAudioPath;
+      remEl.onended = () => {
+        remEl.onended = null;
+        remEl.onerror = null;
+      };
+      remEl.onerror = () => {
+        remEl.onended = null;
+        remEl.onerror = null;
+        speakArabicFallback(ttsPhrase);
+      };
+      await remEl.play();
+      audioUnlocked = true;
+      return;
+    } catch (err) {
+      const isBlocked =
+        err instanceof DOMException &&
+        (err.name === "NotAllowedError" || err.name === "AbortError");
+      if (isBlocked) {
+        options?.onBlocked?.();
+        return;
+      }
+      // Fall through to cached/Gemini TTS or speech synthesis if bundled file failed
     }
   }
 
+  // 2. Fallback: Cached / Gemini TTS or Web Speech Synthesis
+  const ttsResult = await resolveCachedOrGeminiReminderAudio(prayerKey, ttsPhrase);
   if (ttsResult?.dataUrl) {
     try {
       stopActiveTts();
@@ -516,6 +592,8 @@ export async function playPrePrayerReminderVoice(
       }
     }
   }
+
+  speakArabicFallback(ttsPhrase);
 }
 
 export const SALAWAT_PHRASE_AR = "اللهم صلِّ وسلم وبارك على نبينا محمد";
@@ -525,18 +603,46 @@ export async function playSalawatReminderVoice(options?: {
   playChimeFirst?: boolean;
   onBlocked?: () => void;
 }): Promise<void> {
-  const withChime = options?.playChimeFirst === true;
-  if (withChime) {
+  // Stop any previous TTS/reminder without waiting, keeping synchronous user-gesture lock intact
+  stopActiveTts();
+
+  if (options?.playChimeFirst === true) {
     playAdhanChime();
   }
 
-  // Speak immediately via browser speech synthesis for instant response on test click
-  speakArabicFallback(SALAWAT_TTS_TEXT_AR);
+  // 1. Primary path: Bundled offline MP3 spoken audio played synchronously on pre-unlocked HTMLAudioElement
+  const remEl = getReminderAudioElement();
+  if (remEl) {
+    try {
+      remEl.muted = false;
+      remEl.volume = 1;
+      remEl.src = SALAWAT_AUDIO_PATH;
+      remEl.onended = () => {
+        remEl.onended = null;
+        remEl.onerror = null;
+      };
+      remEl.onerror = () => {
+        remEl.onended = null;
+        remEl.onerror = null;
+        speakArabicFallback(SALAWAT_TTS_TEXT_AR);
+      };
+      await remEl.play();
+      audioUnlocked = true;
+      return;
+    } catch (err) {
+      const isBlocked =
+        err instanceof DOMException &&
+        (err.name === "NotAllowedError" || err.name === "AbortError");
+      if (isBlocked) {
+        options?.onBlocked?.();
+        return;
+      }
+    }
+  }
 
+  // 2. Fallback: Cached / Gemini TTS or Web Speech Synthesis
   const cacheKey = "/cached-tts/salawat-reminder-v3-fenrir";
   let dataUrl: string | null = null;
-
-  const startMs = Date.now();
 
   if (typeof caches !== "undefined") {
     try {
@@ -587,13 +693,6 @@ export async function playSalawatReminderVoice(options?: {
       }
     } catch {
       dataUrl = null;
-    }
-  }
-
-  if (withChime) {
-    const elapsed = Date.now() - startMs;
-    if (elapsed < 850) {
-      await new Promise((r) => window.setTimeout(r, 850 - elapsed));
     }
   }
 

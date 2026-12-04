@@ -341,23 +341,23 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   const handleTestReminderAlert = async () => {
     setTestingReminder(true);
     try {
-      let perm = getNotificationPermissionState();
-      if (perm === "default") {
-        perm = await requestNotificationPermission();
-        setNotifPerm(perm);
-      }
+      // Trigger spoken audio synchronously in user gesture BEFORE any async permission/notification bridge calls
+      const audioPromise = playPrePrayerReminderVoice(nextPrayerKey);
       const phrase = getReminderPhraseForPrayer(nextPrayerKey);
       const mins = reminderOffsetMin > 0 ? reminderOffsetMin : 10;
-      await Promise.all([
-        showMobilePrayerNotification(
+
+      if (getNotificationPermissionState() === "granted") {
+        void showMobilePrayerNotification(
           lang === "en" ? `${PRAYER_LABELS_EN[nextPrayerKey]} prayer is approaching` : phrase,
           lang === "en"
             ? `Test alert: ${mins} minutes remaining until Adhan`
             : `تنبيه تجريبي: يتبقى ${mins} دقيقة على موعد الأذان`,
-          "noor-reminder-test"
-        ),
-        playPrePrayerReminderVoice(nextPrayerKey),
-      ]);
+          "noor-reminder-test",
+          { silent: true }
+        );
+      }
+
+      await audioPromise;
     } finally {
       setTestingReminder(false);
     }
@@ -366,22 +366,22 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   const handleTestSalawatAlert = async () => {
     setTestingSalawat(true);
     try {
-      let perm = getNotificationPermissionState();
-      if (perm === "default") {
-        perm = await requestNotificationPermission();
-        setNotifPerm(perm);
-      }
-      await Promise.all([
-        showMobilePrayerNotification(
+      // Trigger spoken audio synchronously in user gesture BEFORE any async permission/notification bridge calls
+      const audioPromise = playSalawatReminderVoice();
+
+      if (getNotificationPermissionState() === "granted") {
+        void showMobilePrayerNotification(
           t(SALAWAT_PHRASE_AR, "Salawat Reminder"),
           t(
             "تنبيه تجريبي بالصلاة على النبي ﷺ",
             "O Allah, send peace and blessings upon our Prophet Muhammad ﷺ"
           ),
-          "noor-salawat-test"
-        ),
-        playSalawatReminderVoice(),
-      ]);
+          "noor-salawat-test",
+          { silent: true }
+        );
+      }
+
+      await audioPromise;
     } finally {
       setTestingSalawat(false);
     }

@@ -41,6 +41,7 @@ const CHANNEL_ADHAN_MADINAH = "adhan_madinah_v1";
 const CHANNEL_ADHAN_EGYPT = "adhan_egypt_v1";
 const CHANNEL_PRE_REMINDER = "prayer_prereminder_v1";
 const CHANNEL_SALAWAT = "salawat_reminder_v1";
+const CHANNEL_SILENT_BANNER = "silent_banner_v1";
 
 const FARD_PRAYERS: PrayerKey[] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
 const REMINDER_PRAYERS: PrayerKey[] = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
@@ -118,6 +119,14 @@ async function ensureNativeChannels(): Promise<void> {
       importance: 3,
       visibility: 1,
       vibration: true,
+    },
+    {
+      id: CHANNEL_SILENT_BANNER,
+      name: "معاينة الإشعارات",
+      description: "عرض إشعار بصري صامت أثناء تجربة الصوت المنطوق",
+      importance: 2,
+      visibility: 1,
+      vibration: false,
     },
   ];
 
@@ -208,8 +217,10 @@ export async function requestNotificationPermission(
 export async function showMobilePrayerNotification(
   title: string,
   body: string,
-  tag?: string
+  tag?: string,
+  optionsArg?: { silent?: boolean }
 ): Promise<boolean> {
+  const isSilent = optionsArg?.silent === true;
   if (Capacitor.isNativePlatform()) {
     try {
       const status = await LocalNotifications.checkPermissions();
@@ -225,7 +236,7 @@ export async function showMobilePrayerNotification(
             id,
             title,
             body,
-            channelId: CHANNEL_PRE_REMINDER,
+            channelId: isSilent ? CHANNEL_SILENT_BANNER : CHANNEL_PRE_REMINDER,
             schedule: {
               at: new Date(Date.now() + 200),
               allowWhileIdle: true,
@@ -249,7 +260,11 @@ export async function showMobilePrayerNotification(
     return false;
   }
 
-  const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
+  const options: NotificationOptions & {
+    renotify?: boolean;
+    vibrate?: number[];
+    silent?: boolean;
+  } = {
     body,
     icon: "/pwa-192x192.png",
     badge: "/pwa-192x192.png",
@@ -257,7 +272,7 @@ export async function showMobilePrayerNotification(
     lang: "ar",
     tag: tag || "noor-prayer-alert",
     renotify: true,
-    vibrate: [200, 100, 200],
+    ...(isSilent ? { silent: true } : { vibrate: [200, 100, 200] }),
   };
 
   try {

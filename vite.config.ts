@@ -22,6 +22,13 @@ export default defineConfig(() => {
           'audio/adhan-makkah.mp3',
           'audio/adhan-madinah.mp3',
           'audio/adhan-egypt.mp3',
+          'audio/reminder-fajr.mp3',
+          'audio/reminder-sunrise.mp3',
+          'audio/reminder-dhuhr.mp3',
+          'audio/reminder-asr.mp3',
+          'audio/reminder-maghrib.mp3',
+          'audio/reminder-isha.mp3',
+          'audio/reminder-salawat.mp3',
         ],
         devOptions: {
           enabled: false,
