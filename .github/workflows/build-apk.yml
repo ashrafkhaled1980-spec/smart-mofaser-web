@@ -52,6 +52,12 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Generate Android icons
+        run: |
+          if [ -f "assets/icon.png" ] || [ -f "resources/icon.png" ]; then
+            npx @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' || true
+          fi
+
       - name: Ensure Android permissions
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
