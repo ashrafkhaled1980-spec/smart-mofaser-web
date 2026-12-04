@@ -373,26 +373,33 @@ function speakArabicFallback(text: string): boolean {
   }
   try {
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "ar-SA";
-    utterance.rate = 0.82;
-    utterance.pitch = 0.72;
-    const voices = window.speechSynthesis.getVoices();
-    const arabicVoices = voices.filter((v) => v.lang?.toLowerCase().startsWith("ar"));
-    const isLikelyFemale = (name: string) =>
-      /female|woman|arc|arz|sara|laila|salma|maryam|fatima|hoda|rana|zeina|amira/i.test(name);
-    const maleArabicVoice =
-      arabicVoices.find((v) =>
-        /male|ard|are|arm|naayf|tarik|maged|hamed|shakir|hamza|bassel|omar|khalid|ahmed/i.test(
-          v.name
-        )
-      ) ??
-      arabicVoices.find((v) => !isLikelyFemale(v.name)) ??
-      arabicVoices[0];
-    if (maleArabicVoice) {
-      utterance.voice = maleArabicVoice;
+    const doSpeak = () => {
+      try {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "ar-SA";
+        utterance.rate = 0.85;
+        utterance.pitch = 0.9;
+        const voices = window.speechSynthesis.getVoices();
+        const arabicVoice =
+          voices.find((v) => v.lang?.toLowerCase().includes("ar")) || voices[0];
+        if (arabicVoice) {
+          utterance.voice = arabicVoice;
+        }
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        // ignore
+      }
+    };
+
+    if (window.speechSynthesis.getVoices().length > 0) {
+      doSpeak();
+    } else {
+      window.speechSynthesis.onvoiceschanged = () => {
+        doSpeak();
+        window.speechSynthesis.onvoiceschanged = null;
+      };
+      window.setTimeout(doSpeak, 300);
     }
-    window.speechSynthesis.speak(utterance);
     return true;
   } catch {
     return false;
@@ -423,7 +430,7 @@ async function resolveCachedOrGeminiReminderAudio(
   }
 
   try {
-    const data = await postGeminiEndpoint<{ audioBase64?: string; mimeType?: string }>(
+    const fetchPromise = postGeminiEndpoint<{ audioBase64?: string; mimeType?: string }>(
       "/api/gemini/tts",
       {
         text: ttsPhrase,
@@ -432,6 +439,11 @@ async function resolveCachedOrGeminiReminderAudio(
           "Deep, slow, calm, reverent khashi mature male Classical Arabic Islamic voice with serene humility",
       }
     );
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      window.setTimeout(() => reject(new Error("TTS_TIMEOUT")), 4500)
+    );
+
+    const data = await Promise.race([fetchPromise, timeoutPromise]);
     if (!data.audioBase64) return null;
 
     const mimeType = data.mimeType || "audio/wav";
@@ -540,7 +552,7 @@ export async function playSalawatReminderVoice(options?: {
 
   if (!dataUrl) {
     try {
-      const data = await postGeminiEndpoint<{ audioBase64?: string; mimeType?: string }>(
+      const fetchPromise = postGeminiEndpoint<{ audioBase64?: string; mimeType?: string }>(
         "/api/gemini/tts",
         {
           text: SALAWAT_TTS_TEXT_AR,
@@ -549,6 +561,10 @@ export async function playSalawatReminderVoice(options?: {
             "Deep, slow, solemn, reverent khashi mature male Classical Arabic Islamic voice invoking blessings upon the Prophet with heartfelt serenity",
         }
       );
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error("TTS_TIMEOUT")), 4500)
+      );
+      const data = await Promise.race([fetchPromise, timeoutPromise]);
       if (data.audioBase64) {
         const mimeType = data.mimeType || "audio/wav";
         dataUrl = `data:${mimeType};base64,${data.audioBase64}`;
