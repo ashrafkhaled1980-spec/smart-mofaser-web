@@ -476,10 +476,12 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
       el.style.lineHeight = `${calibratedVerseLineHeight}px`;
     });
 
-    const idealBookW =
-      Math.round(targetHeight * (expandedWriting ? 0.88 : 0.76)) +
-      Math.max(0, fontScaleOffset) * 24;
-    let chosenColW = Math.min(innerW, Math.max(Math.min(innerW, 280), idealBookW));
+    const isLandscape = typeof window !== "undefined" && window.innerWidth > window.innerHeight;
+    const idealBookW = isLandscape
+      ? innerW - 12
+      : Math.round(targetHeight * (expandedWriting ? 0.88 : 0.76)) +
+        Math.max(0, fontScaleOffset) * 24;
+    let chosenColW = isLandscape ? innerW - 12 : Math.min(innerW, Math.max(Math.min(innerW, 280), idealBookW));
     const maxFont = Math.min(46, Math.max(16, Math.floor(lineSlot * 0.78) + Math.max(0, fontScaleOffset)));
 
     const fitFontForWidth = (w: number, minF = 10): number => {
@@ -1227,7 +1229,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
             className={`relative flex-1 min-h-0 flex flex-col ${
               readingScript === "en" ? "overflow-y-auto" : "overflow-hidden"
             } ${
-              expandedWriting ? "px-2 sm:px-5 py-0.5" : "px-3.5 sm:px-6 py-1"
+              expandedWriting ? "px-1 sm:px-2 py-0.5" : "px-2 sm:px-3 py-1"
             }`}
           >
             <div

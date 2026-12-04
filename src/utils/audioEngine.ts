@@ -481,6 +481,9 @@ export async function playPrePrayerReminderVoice(
     playAdhanChime();
   }
 
+  // Speak immediately via browser speech synthesis for instant response on test click
+  speakArabicFallback(ttsPhrase);
+
   const startMs = Date.now();
   const ttsResult = await resolveCachedOrGeminiReminderAudio(prayerKey, ttsPhrase);
 
@@ -513,9 +516,6 @@ export async function playPrePrayerReminderVoice(
       }
     }
   }
-
-  // Fallback to native Arabic speech synthesis when offline/unconfigured
-  speakArabicFallback(ttsPhrase);
 }
 
 export const SALAWAT_PHRASE_AR = "اللهم صلِّ وسلم وبارك على نبينا محمد";
@@ -529,6 +529,9 @@ export async function playSalawatReminderVoice(options?: {
   if (withChime) {
     playAdhanChime();
   }
+
+  // Speak immediately via browser speech synthesis for instant response on test click
+  speakArabicFallback(SALAWAT_TTS_TEXT_AR);
 
   const cacheKey = "/cached-tts/salawat-reminder-v3-fenrir";
   let dataUrl: string | null = null;
