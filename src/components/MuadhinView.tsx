@@ -1322,131 +1322,76 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
         </div>
       )}
 
-      {/* Khatma Progress & Resume Reading Split */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-stretch">
-        <div className="lg:col-span-4 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] p-4 sm:p-5 flex flex-col justify-between gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs sm:text-sm font-bold text-[#855E2A] dark:text-[#D4AF37]">
-                {t("آخر موضع للقراءة", "Last Reading Position")}
-              </p>
-              <h3 className="text-lg sm:text-xl font-extrabold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9] mt-0.5">
-                {lang === "en" ? lastSurahMeta.englishName : lastSurahMeta.name} ·{" "}
-                {t("الآية", "Ayah")} {lastRead.ayahNumber}
-              </h3>
-              <p className="text-xs sm:text-sm font-medium text-[#57534E] dark:text-[#A8A29E] mt-1">
-                {t("الجزء", "Juz")} {lastSurahMeta.juzStart}
-                {mushafPage ? ` · ${t("صفحة", "Page")} ${mushafPage}` : ""} ·{" "}
-                {t("المحفوظات:", "Bookmarks:")} {bookmarks.length}
-              </p>
-            </div>
+      {/* Resume Reading Section */}
+      <section className="w-full">
+        <div className="rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-xs sm:text-sm font-bold text-[#855E2A] dark:text-[#D4AF37]">
+              {t("آخر موضع للقراءة", "Last Reading Position")}
+            </p>
+            <h3 className="text-lg sm:text-xl font-extrabold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9] mt-0.5">
+              {lang === "en" ? lastSurahMeta.englishName : lastSurahMeta.name} ·{" "}
+              {t("الآية", "Ayah")} {lastRead.ayahNumber}
+            </h3>
+            <p className="text-xs sm:text-sm font-medium text-[#57534E] dark:text-[#A8A29E] mt-1">
+              {t("الجزء", "Juz")} {lastSurahMeta.juzStart}
+              {mushafPage ? ` · ${t("صفحة", "Page")} ${mushafPage}` : ""} ·{" "}
+              {t("المحفوظات:", "Bookmarks:")} {bookmarks.length}
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
               onClick={() => onOpenSurah(lastRead.surahNumber, lastRead.ayahNumber, mushafPage)}
-              className="px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] cursor-pointer"
+              className="px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] cursor-pointer"
             >
               {t("فتح في المصحف", "Open in Mushaf")}
             </button>
             <button
               type="button"
               onClick={() => onNavigate("qibla_adhkar")}
-              className="px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg border border-[#D6CEBE] dark:border-[#2D3733] text-[#1C1917] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] cursor-pointer"
+              className="px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl border border-[#D6CEBE] dark:border-[#2D3733] text-[#1C1917] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2522] cursor-pointer"
             >
               {t("الأذكار والقبلة", "Qibla & Adhkar")}
             </button>
           </div>
         </div>
 
-        <div className="lg:col-span-8 p-4 sm:p-5 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] flex flex-col justify-between gap-3">
-          <div>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg sm:text-xl font-extrabold font-serif-ar text-[#1C1917] dark:text-[#F2EFE9]">
-                  {t("متابع الختمة المباركة (٣٠ جزءاً)", "Khatma Tracker (30 Juz)")}
-                </h2>
-                <p className="text-xs sm:text-sm text-[#57534E] dark:text-[#A8A29E] mt-0.5">
-                  {t(
-                    "اضغط على رقم الجزء لتسجيل إتمامه",
-                    "Tap a Juz number to mark completed"
-                  )}
-                </p>
-              </div>
-              <div className="text-end font-mono-nums shrink-0">
-                <span className="text-xl sm:text-2xl font-extrabold text-[#14532D] dark:text-[#34D399]">
-                  {khatmaPercent}%
-                </span>
-                <span className="block text-xs sm:text-sm font-semibold text-[#57534E] dark:text-[#A8A29E]">
-                  {completedJuz.length} / 30 {t("جزءاً", "Juz")}
-                </span>
-              </div>
-            </div>
-
-            <div className="w-full h-2 rounded-full bg-[#F3EFE6] dark:bg-[#242C29] overflow-hidden mt-3">
-              <div
-                className="h-full bg-[#14532D] dark:bg-[#10B981] transition-all duration-300"
-                style={{ width: `${khatmaPercent}%` }}
-              />
-            </div>
-
-            <div className="grid grid-cols-6 sm:grid-cols-10 gap-1.5 mt-3">
-              {Array.from({ length: 30 }, (_, idx) => idx + 1).map((juz) => {
-                const done = completedJuz.includes(juz);
+        {bookmarks.length > 0 && (
+          <div className="mt-4 p-4 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18]">
+            <p className="text-xs sm:text-sm font-bold text-[#57534E] dark:text-[#A8A29E] mb-2">
+              {t("علامات مرجعية محفوظة", "Saved Bookmarks")}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {bookmarks.slice(0, 4).map((b) => {
+                const sMeta = SURAHS_META.find((s) => s.number === b.surahNumber);
+                const isHifz = b.category === "hifz";
                 return (
                   <button
-                    key={juz}
+                    key={`${b.category ?? "reading"}-${b.surahNumber}-${b.ayahNumberInSurah}`}
                     type="button"
-                    onClick={() => onToggleJuz(juz)}
-                    className={`py-2 rounded-md border text-xs sm:text-sm font-mono-nums font-bold transition-colors cursor-pointer ${
-                      done
-                        ? "bg-[#14532D] text-[#FBF9F5] border-[#14532D] dark:bg-[#10B981] dark:text-[#052E16] dark:border-[#10B981]"
-                        : "bg-[#FBF9F5] dark:bg-[#1B221F] text-[#57534E] dark:text-[#A8A29E] border-[#E5DEC9] dark:border-[#2D3733] hover:border-[#14532D] dark:hover:border-[#34D399]"
-                    }`}
+                    onClick={() => onOpenSurah(b.surahNumber, b.ayahNumberInSurah, b.pageNumber)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md border border-[#E5DEC9] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#1B221F] text-[#1C1917] dark:text-[#F2EFE9] hover:border-[#14532D] cursor-pointer"
                   >
-                    {juz}
+                    <span
+                      className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${
+                        isHifz
+                          ? "bg-[#855E2A]/15 text-[#855E2A] dark:text-[#FBBF24]"
+                          : "bg-[#14532D]/12 text-[#14532D] dark:text-[#6EE7B7]"
+                      }`}
+                    >
+                      {isHifz ? t("حفظ", "Hifz") : t("قراءة", "Read")}
+                    </span>
+                    <span>
+                      {lang === "en" && sMeta ? sMeta.englishName : b.surahName} ·{" "}
+                      {t("آية", "Ayah")} {b.ayahNumberInSurah}
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
-
-          {bookmarks.length > 0 && (
-            <div className="pt-3 border-t border-[#E5DEC9] dark:border-[#242C29]">
-              <p className="text-xs sm:text-sm font-bold text-[#57534E] dark:text-[#A8A29E] mb-1.5">
-                {t("علامات مرجعية محفوظة", "Saved Bookmarks")}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {bookmarks.slice(0, 4).map((b) => {
-                  const sMeta = SURAHS_META.find((s) => s.number === b.surahNumber);
-                  const isHifz = b.category === "hifz";
-                  return (
-                    <button
-                      key={`${b.category ?? "reading"}-${b.surahNumber}-${b.ayahNumberInSurah}`}
-                      type="button"
-                      onClick={() => onOpenSurah(b.surahNumber, b.ayahNumberInSurah, b.pageNumber)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md border border-[#E5DEC9] dark:border-[#2D3733] bg-[#FBF9F5] dark:bg-[#1B221F] text-[#1C1917] dark:text-[#F2EFE9] hover:border-[#14532D] cursor-pointer"
-                    >
-                      <span
-                        className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${
-                          isHifz
-                            ? "bg-[#855E2A]/15 text-[#855E2A] dark:text-[#FBBF24]"
-                            : "bg-[#14532D]/12 text-[#14532D] dark:text-[#6EE7B7]"
-                        }`}
-                      >
-                        {isHifz ? t("حفظ", "Hifz") : t("قراءة", "Read")}
-                      </span>
-                      <span>
-                        {lang === "en" && sMeta ? sMeta.englishName : b.surahName} ·{" "}
-                        {t("آية", "Ayah")} {b.ayahNumberInSurah}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        )}
       </section>
     </div>
   );
