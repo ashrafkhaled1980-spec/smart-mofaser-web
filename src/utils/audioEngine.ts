@@ -3,6 +3,7 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { SpeechSynthesis, type VoiceInfo } from "@capgo/capacitor-speech-synthesis";
 import type { PrayerKey } from "../types/islamic";
 import { postGeminiEndpoint } from "./aiClient";
+import { playNativeAdhan, stopNativeAdhan } from "./widgetBridge";
 
 export type AdhanMuezzinId = "makkah" | "madinah" | "egypt";
 export type AdhanPlaybackMode = "full" | "takbir_only";
@@ -41,9 +42,11 @@ const SILENT_WAV_DATA_URI =
 
 let sharedAudioCtx: AudioContext | null = null;
 let reusableAdhanAudio: HTMLAudioElement | null = null;
+let activeAdhanAudio: HTMLAudioElement | null = null;
 let reusableReminderAudio: HTMLAudioElement | null = null;
 let reusableTafsirAudio: HTMLAudioElement | null = null;
 let activeTtsAudio: HTMLAudioElement | null = null;
+let activeAdhanSessionId = 0;
 let activeSpeechSessionId = 0;
 let retainedUtterance: SpeechSynthesisUtterance | null = null;
 let nativeTtsEndListener: PluginListenerHandle | null = null;
@@ -173,57 +176,7 @@ export function initAudioUnlock(): () => void {
     if (ctx && ctx.state === "suspended") {
       ctx.resume().catch(() => {});
     }
-    const el = getAdhanAudioElement();
-    const remEl = getReminderAudioElement();
-    const ttsEl = getTafsirAudioElement();
-    if (ttsEl && ttsEl.paused && !ttsEl.src) {
-      ttsEl.muted = true;
-      ttsEl.src = SILENT_WAV_DATA_URI;
-      ttsEl
-        .play()
-        .then(() => {
-          if (ttsEl.src === SILENT_WAV_DATA_URI) {
-            ttsEl.pause();
-            ttsEl.currentTime = 0;
-          }
-          ttsEl.muted = false;
-        })
-        .catch(() => {
-          ttsEl.muted = false;
-        });
-    }
-    if (remEl && remEl.paused && !remEl.src) {
-      remEl.muted = true;
-      remEl.src = SILENT_WAV_DATA_URI;
-      remEl
-        .play()
-        .then(() => {
-          if (remEl.src === SILENT_WAV_DATA_URI) {
-            remEl.pause();
-            remEl.currentTime = 0;
-          }
-          remEl.muted = false;
-        })
-        .catch(() => {
-          remEl.muted = false;
-        });
-    }
-    if (el && !adhanIsPlaying && !el.src) {
-      el.muted = true;
-      el.src = SILENT_WAV_DATA_URI;
-      el.play()
-        .then(() => {
-          if (el.src === SILENT_WAV_DATA_URI) {
-            el.pause();
-            el.currentTime = 0;
-          }
-          el.muted = false;
-          audioUnlocked = true;
-        })
-        .catch(() => {
-          el.muted = false;
-        });
-    }
+    audioUnlocked = true;
   };
 
   window.addEventListener("pointerdown", unlock, { passive: true });
@@ -282,10 +235,22 @@ function clearAdhanMonitor(): void {
 }
 
 export function stopActiveAudio(): void {
+  activeAdhanSessionId += 1;
   activeSpeechSessionId += 1;
   retainedUtterance = null;
   cleanupNativeTtsListeners();
   clearAdhanMonitor();
+  if (isNativeCapacitorApp()) {
+    void stopNativeAdhan();
+  }
+  if (activeAdhanAudio && activeAdhanAudio !== reusableAdhanAudio) {
+    activeAdhanAudio.onended = null;
+    activeAdhanAudio.onerror = null;
+    activeAdhanAudio.pause();
+    activeAdhanAudio.currentTime = 0;
+    activeAdhanAudio.volume = 1;
+  }
+  activeAdhanAudio = null;
   if (reusableAdhanAudio) {
     reusableAdhanAudio.onended = null;
     reusableAdhanAudio.onerror = null;
@@ -375,10 +340,104 @@ export async function playRealAdhan(options?: {
   onBlocked?: () => void;
 }): Promise<boolean> {
   stopActiveAudio();
+  const adhanSessionId = activeAdhanSessionId;
 
   const muezzinId: AdhanMuezzinId = options?.muezzinId ?? "makkah";
   const mode: AdhanPlaybackMode = options?.mode ?? "full";
   const track = ADHAN_TRACKS[muezzinId] ?? ADHAN_TRACKS.makkah;
+
+  // On native Capacitor APK (Android/iOS), play directly from bundled res/raw/adhan_*.mp3 via MediaPlayer
+  if (isNativeCapacitorApp()) {
+    const startedNative = await playNativeAdhan({
+      muezzinId,
+      mode,
+      onEnded: () => {
+        if (adhanSessionId !== activeAdhanSessionId) return;
+        notifyPlaybackState(false);
+        options?.onEnded?.();
+      },
+    });
+    if (adhanSessionId !== activeAdhanSessionId) {
+      return false;
+    }
+    if (startedNative) {
+      audioUnlocked = true;
+      notifyPlaybackState(true);
+      return true;
+    }
+  }
+
+  const startHtmlAudio = async (audio: HTMLAudioElement): Promise<"playing" | "blocked" | "error"> => {
+    if (adhanSessionId !== activeAdhanSessionId) return "error";
+    activeAdhanAudio = audio;
+    audio.muted = false;
+    audio.volume = 1;
+    audio.src = track.audioPath;
+    audio.currentTime = 0;
+
+    audio.onended = () => {
+      if (adhanSessionId !== activeAdhanSessionId) return;
+      clearAdhanMonitor();
+      audio.volume = 1;
+      if (activeAdhanAudio === audio) {
+        activeAdhanAudio = null;
+      }
+      notifyPlaybackState(false);
+      options?.onEnded?.();
+    };
+
+    audio.onerror = () => {
+      if (adhanSessionId !== activeAdhanSessionId) return;
+      clearAdhanMonitor();
+      audio.volume = 1;
+      if (activeAdhanAudio === audio) {
+        activeAdhanAudio = null;
+      }
+      notifyPlaybackState(false);
+      playAdhanChime();
+      options?.onEnded?.();
+    };
+
+    if (mode === "takbir_only") {
+      clearAdhanMonitor();
+      adhanMonitorTimer = window.setInterval(() => {
+        if (!adhanIsPlaying || adhanSessionId !== activeAdhanSessionId) {
+          clearAdhanMonitor();
+          return;
+        }
+        const t = audio.currentTime;
+        if (t >= track.twoTakbirsEndSec) {
+          stopActiveAudio();
+          options?.onEnded?.();
+        } else if (t >= track.fadeStartSec) {
+          const span = Math.max(0.2, track.twoTakbirsEndSec - track.fadeStartSec);
+          const ratio = Math.max(0, 1 - (t - track.fadeStartSec) / span);
+          audio.volume = ratio;
+        }
+      }, 50);
+    }
+
+    try {
+      await audio.play();
+      if (adhanSessionId !== activeAdhanSessionId) {
+        audio.pause();
+        return "error";
+      }
+      audioUnlocked = true;
+      notifyPlaybackState(true);
+      return "playing";
+    } catch (err) {
+      clearAdhanMonitor();
+      audio.onended = null;
+      audio.onerror = null;
+      audio.volume = 1;
+      if (activeAdhanAudio === audio) {
+        activeAdhanAudio = null;
+      }
+      const errName = err instanceof DOMException ? err.name : "";
+      return errName === "NotAllowedError" ? "blocked" : "error";
+    }
+  };
 
   const audio = getAdhanAudioElement();
   if (!audio) {
@@ -386,64 +445,30 @@ export async function playRealAdhan(options?: {
     return false;
   }
 
-  audio.muted = false;
-  audio.volume = 1;
-  audio.src = track.audioPath;
-  audio.currentTime = 0;
-
-  audio.onended = () => {
-    clearAdhanMonitor();
-    audio.volume = 1;
-    notifyPlaybackState(false);
-    options?.onEnded?.();
-  };
-
-  audio.onerror = () => {
-    clearAdhanMonitor();
-    audio.volume = 1;
-    notifyPlaybackState(false);
-    playAdhanChime();
-    options?.onEnded?.();
-  };
-
-  if (mode === "takbir_only") {
-    adhanMonitorTimer = window.setInterval(() => {
-      if (!adhanIsPlaying) {
-        clearAdhanMonitor();
-        return;
-      }
-      const t = audio.currentTime;
-      if (t >= track.twoTakbirsEndSec) {
-        stopActiveAudio();
-        options?.onEnded?.();
-      } else if (t >= track.fadeStartSec) {
-        const span = Math.max(0.2, track.twoTakbirsEndSec - track.fadeStartSec);
-        const ratio = Math.max(0, 1 - (t - track.fadeStartSec) / span);
-        audio.volume = ratio;
-      }
-    }, 50);
+  let status = await startHtmlAudio(audio);
+  if (status === "error" && adhanSessionId === activeAdhanSessionId) {
+    // Retry once with a fresh Audio instance in case the reused element hit AbortError or stale state
+    const freshAudio = new Audio();
+    freshAudio.preload = "auto";
+    status = await startHtmlAudio(freshAudio);
   }
 
-  try {
-    await audio.play();
-    audioUnlocked = true;
-    notifyPlaybackState(true);
+  if (status === "playing") {
     return true;
-  } catch (err) {
-    clearAdhanMonitor();
-    audio.volume = 1;
-    notifyPlaybackState(false);
-    const isBlocked =
-      err instanceof DOMException &&
-      (err.name === "NotAllowedError" || err.name === "AbortError");
-    if (isBlocked && options?.onBlocked) {
-      options.onBlocked();
-    } else {
-      playAdhanChime();
-      options?.onEnded?.();
-    }
+  }
+
+  notifyPlaybackState(false);
+  if (adhanSessionId !== activeAdhanSessionId) {
     return false;
   }
+
+  if (status === "blocked" && options?.onBlocked) {
+    options.onBlocked();
+  } else {
+    playAdhanChime();
+    options?.onEnded?.();
+  }
+  return false;
 }
 
 function cleanTextForDeviceTts(raw: string): string {
@@ -890,47 +915,203 @@ export function getReminderPhraseForPrayer(prayerKey: PrayerKey): string {
   return REMINDER_PHRASES[prayerKey] ?? "اقتربت الصلاة";
 }
 
-function speakArabicFallback(text: string): boolean {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return false;
-  }
-  try {
-    window.speechSynthesis.cancel();
-    const doSpeak = () => {
-      try {
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = "ar-SA";
-        utterance.rate = 0.85;
-        utterance.pitch = 0.9;
-        const voices = window.speechSynthesis.getVoices();
-        const arabicVoices = voices.filter((v) => v.lang?.toLowerCase().includes("ar"));
-        const maleHint = /hamed|shakir|maged|tarik|naayf|hamdan|bassel|male/i;
-        const arabicVoice =
-          arabicVoices.find((v) => maleHint.test(v.name)) ||
-          arabicVoices[0] ||
-          voices[0];
-        if (arabicVoice) {
-          utterance.voice = arabicVoice;
-        }
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        // ignore
-      }
-    };
-
-    if (window.speechSynthesis.getVoices().length > 0) {
-      doSpeak();
-    } else {
-      window.speechSynthesis.onvoiceschanged = () => {
-        doSpeak();
-        window.speechSynthesis.onvoiceschanged = null;
-      };
-      window.setTimeout(doSpeak, 300);
+function speakArabicFallback(text: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      resolve(false);
+      return;
     }
-    return true;
-  } catch {
-    return false;
+    const sessionId = activeSpeechSessionId;
+    try {
+      window.speechSynthesis.cancel();
+      let started = false;
+      const doSpeak = () => {
+        if (started || sessionId !== activeSpeechSessionId) {
+          resolve(false);
+          return;
+        }
+        started = true;
+        try {
+          const utterance = new SpeechSynthesisUtterance(cleanTextForDeviceTts(text) || text);
+          retainedUtterance = utterance;
+          utterance.lang = "ar-SA";
+          utterance.rate = 0.88;
+          const voices = window.speechSynthesis.getVoices();
+          const { voice, confirmedMale } = pickMaleVoiceForSpeech(voices, false);
+          if (voice) {
+            utterance.voice = voice;
+          }
+          utterance.pitch = confirmedMale ? 0.92 : 0.78;
+
+          let settled = false;
+          const finish = (ok: boolean) => {
+            if (settled) return;
+            settled = true;
+            if (retainedUtterance === utterance) {
+              retainedUtterance = null;
+            }
+            resolve(ok);
+          };
+
+          const safetyTimer = window.setTimeout(() => finish(true), 6000);
+          utterance.onend = () => {
+            window.clearTimeout(safetyTimer);
+            finish(true);
+          };
+          utterance.onerror = () => {
+            window.clearTimeout(safetyTimer);
+            finish(false);
+          };
+
+          window.speechSynthesis.speak(utterance);
+        } catch {
+          retainedUtterance = null;
+          resolve(false);
+        }
+      };
+
+      if (window.speechSynthesis.getVoices().length > 0) {
+        doSpeak();
+      } else {
+        window.speechSynthesis.onvoiceschanged = () => {
+          window.speechSynthesis.onvoiceschanged = null;
+          doSpeak();
+        };
+        window.setTimeout(doSpeak, 250);
+      }
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function playAudioSourceToCompletion(
+  audio: HTMLAudioElement | null,
+  src: string,
+  sessionAtStart: number,
+  maxWaitMs = 6500
+): Promise<"ended" | "blocked" | "error"> {
+  if (!audio || !src) return "error";
+
+  const attemptPlay = (el: HTMLAudioElement): Promise<"ended" | "blocked" | "error"> =>
+    new Promise((resolve) => {
+      let settled = false;
+      let timerId: number | null = null;
+
+      const cleanup = () => {
+        el.onended = null;
+        el.onerror = null;
+        if (timerId !== null) {
+          window.clearTimeout(timerId);
+          timerId = null;
+        }
+      };
+
+      const done = (status: "ended" | "blocked" | "error") => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(status);
+      };
+
+      el.onended = () => done("ended");
+      el.onerror = () => done("error");
+      timerId = window.setTimeout(() => done("ended"), maxWaitMs);
+
+      try {
+        el.muted = false;
+        el.volume = 1;
+        el.src = src;
+        el.currentTime = 0;
+        const playPromise = el.play();
+        if (playPromise && typeof playPromise.then === "function") {
+          playPromise
+            .then(() => {
+              audioUnlocked = true;
+              if (sessionAtStart !== activeSpeechSessionId) {
+                el.pause();
+                done("ended");
+              }
+            })
+            .catch((err: unknown) => {
+              const name = err instanceof DOMException ? err.name : "";
+              if (name === "NotAllowedError") {
+                done("blocked");
+              } else if (name === "AbortError") {
+                done("error");
+              } else {
+                done("error");
+              }
+            });
+        }
+      } catch (err) {
+        const name = err instanceof DOMException ? err.name : "";
+        done(name === "NotAllowedError" ? "blocked" : "error");
+      }
+    });
+
+  const firstAttempt = await attemptPlay(audio);
+  if (firstAttempt === "ended" || firstAttempt === "blocked") {
+    return firstAttempt;
   }
+  if (sessionAtStart !== activeSpeechSessionId) {
+    return "ended";
+  }
+
+  // Retry once with a fresh Audio instance in case the reused element hit AbortError or stale buffer state
+  try {
+    const freshEl = new Audio();
+    freshEl.preload = "auto";
+    activeTtsAudio = freshEl;
+    const retryResult = await attemptPlay(freshEl);
+    if (activeTtsAudio === freshEl) {
+      activeTtsAudio = null;
+    }
+    return retryResult;
+  } catch {
+    return "error";
+  }
+}
+
+async function speakNativeOrWebArabicPhrase(
+  ttsPhrase: string,
+  sessionAtStart: number
+): Promise<boolean> {
+  if (sessionAtStart !== activeSpeechSessionId) return true;
+
+  if (isNativeCapacitorApp()) {
+    const nativeStarted = await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolve(ok);
+      };
+      const timer = window.setTimeout(() => done(true), 6000);
+      void speakWithCapacitorNativeTts(ttsPhrase, {
+        isEnglish: false,
+        onEnded: () => {
+          window.clearTimeout(timer);
+          done(true);
+        },
+      })
+        .then((started) => {
+          if (!started) {
+            window.clearTimeout(timer);
+            done(false);
+          }
+        })
+        .catch(() => {
+          window.clearTimeout(timer);
+          done(false);
+        });
+    });
+    if (nativeStarted || sessionAtStart !== activeSpeechSessionId) {
+      return true;
+    }
+  }
+
+  return speakArabicFallback(ttsPhrase);
 }
 
 async function resolveCachedOrGeminiReminderAudio(
@@ -954,6 +1135,10 @@ async function resolveCachedOrGeminiReminderAudio(
     } catch {
       // ignore cache read failure
     }
+  }
+
+  if (isStandaloneMobileRuntime()) {
+    return null;
   }
 
   try {
@@ -1006,68 +1191,56 @@ export async function playPrePrayerReminderVoice(
 
   // Stop any previous TTS/reminder without waiting, keeping synchronous user-gesture lock intact
   stopActiveTts();
+  const sessionAtStart = activeSpeechSessionId;
 
   if (options?.playChimeFirst === true) {
     playAdhanChime();
   }
 
-  // 1. Primary path: Bundled offline MP3 spoken audio played synchronously on pre-unlocked HTMLAudioElement
+  // 1. Primary path: Bundled offline MP3 spoken audio ("اقتربت صلاة ...")
   const remEl = getReminderAudioElement();
   if (remEl && localAudioPath) {
-    try {
-      remEl.muted = false;
-      remEl.volume = 1;
-      remEl.src = localAudioPath;
-      remEl.onended = () => {
-        remEl.onended = null;
-        remEl.onerror = null;
-      };
-      remEl.onerror = () => {
-        remEl.onended = null;
-        remEl.onerror = null;
-        speakArabicFallback(ttsPhrase);
-      };
-      await remEl.play();
-      audioUnlocked = true;
+    const mp3Status = await playAudioSourceToCompletion(remEl, localAudioPath, sessionAtStart, 6000);
+    if (mp3Status === "ended" || sessionAtStart !== activeSpeechSessionId) {
       return;
-    } catch (err) {
-      const isBlocked =
-        err instanceof DOMException &&
-        (err.name === "NotAllowedError" || err.name === "AbortError");
-      if (isBlocked) {
-        options?.onBlocked?.();
-        return;
+    }
+    if (mp3Status === "blocked") {
+      if (isNativeCapacitorApp()) {
+        const spokeNatively = await speakNativeOrWebArabicPhrase(ttsPhrase, sessionAtStart);
+        if (spokeNatively) return;
       }
-      // Fall through to cached/Gemini TTS or speech synthesis if bundled file failed
+      options?.onBlocked?.();
+      return;
     }
   }
 
-  // 2. Fallback: Cached / Gemini TTS or Web Speech Synthesis
+  // 2. Native Android/iOS TTS with male Arabic voice (offline, no server required)
+  if (isNativeCapacitorApp()) {
+    await speakNativeOrWebArabicPhrase(ttsPhrase, sessionAtStart);
+    return;
+  }
+
+  // 3. Web fallback: Cached / Gemini TTS or Web Speech Synthesis
   const ttsResult = await resolveCachedOrGeminiReminderAudio(prayerKey, ttsPhrase);
-  if (ttsResult?.dataUrl) {
-    try {
-      stopActiveTts();
-      const audio = new Audio(ttsResult.dataUrl);
-      activeTtsAudio = audio;
-      audio.onended = () => {
-        if (activeTtsAudio === audio) {
-          activeTtsAudio = null;
-        }
-      };
-      await audio.play();
+  if (ttsResult?.dataUrl && sessionAtStart === activeSpeechSessionId) {
+    const audio = new Audio();
+    activeTtsAudio = audio;
+    const status = await playAudioSourceToCompletion(audio, ttsResult.dataUrl, sessionAtStart, 6000);
+    if (activeTtsAudio === audio) {
+      activeTtsAudio = null;
+    }
+    if (status === "ended" || sessionAtStart !== activeSpeechSessionId) {
       return;
-    } catch (err) {
-      const isBlocked =
-        err instanceof DOMException &&
-        (err.name === "NotAllowedError" || err.name === "AbortError");
-      if (isBlocked) {
-        options?.onBlocked?.();
-        return;
-      }
+    }
+    if (status === "blocked") {
+      options?.onBlocked?.();
+      return;
     }
   }
 
-  speakArabicFallback(ttsPhrase);
+  if (sessionAtStart === activeSpeechSessionId) {
+    await speakArabicFallback(ttsPhrase);
+  }
 }
 
 export const SALAWAT_PHRASE_AR = "اللهم صلِّ وسلم وبارك على نبينا محمد";
@@ -1079,39 +1252,32 @@ export async function playSalawatReminderVoice(options?: {
 }): Promise<void> {
   // Stop any previous TTS/reminder without waiting, keeping synchronous user-gesture lock intact
   stopActiveTts();
+  const sessionAtStart = activeSpeechSessionId;
 
   if (options?.playChimeFirst === true) {
     playAdhanChime();
   }
 
-  // 1. Primary path: Bundled offline MP3 spoken audio played synchronously on pre-unlocked HTMLAudioElement
+  // 1. Primary path: Bundled offline MP3 spoken audio
   const remEl = getReminderAudioElement();
   if (remEl) {
-    try {
-      remEl.muted = false;
-      remEl.volume = 1;
-      remEl.src = SALAWAT_AUDIO_PATH;
-      remEl.onended = () => {
-        remEl.onended = null;
-        remEl.onerror = null;
-      };
-      remEl.onerror = () => {
-        remEl.onended = null;
-        remEl.onerror = null;
-        speakArabicFallback(SALAWAT_TTS_TEXT_AR);
-      };
-      await remEl.play();
-      audioUnlocked = true;
+    const mp3Status = await playAudioSourceToCompletion(remEl, SALAWAT_AUDIO_PATH, sessionAtStart, 8000);
+    if (mp3Status === "ended" || sessionAtStart !== activeSpeechSessionId) {
       return;
-    } catch (err) {
-      const isBlocked =
-        err instanceof DOMException &&
-        (err.name === "NotAllowedError" || err.name === "AbortError");
-      if (isBlocked) {
-        options?.onBlocked?.();
-        return;
-      }
     }
+    if (mp3Status === "blocked") {
+      if (isNativeCapacitorApp()) {
+        const spokeNatively = await speakNativeOrWebArabicPhrase(SALAWAT_TTS_TEXT_AR, sessionAtStart);
+        if (spokeNatively) return;
+      }
+      options?.onBlocked?.();
+      return;
+    }
+  }
+
+  if (isNativeCapacitorApp()) {
+    await speakNativeOrWebArabicPhrase(SALAWAT_TTS_TEXT_AR, sessionAtStart);
+    return;
   }
 
   // 2. Fallback: Cached / Gemini TTS or Web Speech Synthesis
@@ -1133,7 +1299,7 @@ export async function playSalawatReminderVoice(options?: {
     }
   }
 
-  if (!dataUrl) {
+  if (!dataUrl && !isStandaloneMobileRuntime()) {
     try {
       const fetchPromise = postGeminiEndpoint<{ audioBase64?: string; mimeType?: string }>(
         "/api/gemini/tts",
@@ -1170,30 +1336,25 @@ export async function playSalawatReminderVoice(options?: {
     }
   }
 
-  if (dataUrl) {
-    try {
-      stopActiveTts();
-      const audio = new Audio(dataUrl);
-      activeTtsAudio = audio;
-      audio.onended = () => {
-        if (activeTtsAudio === audio) {
-          activeTtsAudio = null;
-        }
-      };
-      await audio.play();
+  if (dataUrl && sessionAtStart === activeSpeechSessionId) {
+    const audio = new Audio();
+    activeTtsAudio = audio;
+    const status = await playAudioSourceToCompletion(audio, dataUrl, sessionAtStart, 8000);
+    if (activeTtsAudio === audio) {
+      activeTtsAudio = null;
+    }
+    if (status === "ended" || sessionAtStart !== activeSpeechSessionId) {
       return;
-    } catch (err) {
-      const isBlocked =
-        err instanceof DOMException &&
-        (err.name === "NotAllowedError" || err.name === "AbortError");
-      if (isBlocked) {
-        options?.onBlocked?.();
-        return;
-      }
+    }
+    if (status === "blocked") {
+      options?.onBlocked?.();
+      return;
     }
   }
 
-  speakArabicFallback(SALAWAT_TTS_TEXT_AR);
+  if (sessionAtStart === activeSpeechSessionId) {
+    await speakArabicFallback(SALAWAT_TTS_TEXT_AR);
+  }
 }
 
 

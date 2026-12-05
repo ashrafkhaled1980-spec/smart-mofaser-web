@@ -525,9 +525,10 @@ function AppContent() {
         void showMobilePrayerNotification(
           t(`حان الآن موعد أذان ${prayerName}`, `Time for ${prayerName} Prayer`),
           t("حيّ على الصلاة — تقبّل الله طاعتكم", "Come to prayer — May Allah accept your deeds"),
-          `adhan-${dayKey}-${k}`
+          `adhan-${dayKey}-${k}`,
+          { silent: true }
         );
-        playRealAdhan({
+        void playRealAdhan({
           muezzinId,
           mode: adhanMode,
           onBlocked: () => {

@@ -349,8 +349,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   const handleTestReminderAlert = async () => {
     setTestingReminder(true);
     try {
-      // Trigger spoken audio synchronously in user gesture BEFORE any async permission/notification bridge calls
-      const audioPromise = playPrePrayerReminderVoice(nextPrayerKey);
+      await playPrePrayerReminderVoice(nextPrayerKey);
       const phrase = getReminderPhraseForPrayer(nextPrayerKey);
       const mins = reminderOffsetMin > 0 ? reminderOffsetMin : 10;
 
@@ -364,8 +363,6 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
           { silent: true }
         );
       }
-
-      await audioPromise;
     } finally {
       setTestingReminder(false);
     }
@@ -374,8 +371,7 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   const handleTestSalawatAlert = async () => {
     setTestingSalawat(true);
     try {
-      // Trigger spoken audio synchronously in user gesture BEFORE any async permission/notification bridge calls
-      const audioPromise = playSalawatReminderVoice();
+      await playSalawatReminderVoice();
 
       if (getNotificationPermissionState() === "granted") {
         void showMobilePrayerNotification(
@@ -388,8 +384,6 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
           { silent: true }
         );
       }
-
-      await audioPromise;
     } finally {
       setTestingSalawat(false);
     }

@@ -44,6 +44,11 @@ export interface PrayerWidgetPlugin {
   }): Promise<{ active: boolean }>;
   startCompass(): Promise<{ supported: boolean }>;
   stopCompass(): Promise<void>;
+  playAdhanNative(data: {
+    muezzinId: "makkah" | "madinah" | "egypt";
+    mode: "full" | "takbir_only";
+  }): Promise<{ started: boolean }>;
+  stopAdhanNative(): Promise<void>;
   addListener(
     eventName: "widgetAction",
     listenerFunc: (event: { section: string }) => void
@@ -51,6 +56,10 @@ export interface PrayerWidgetPlugin {
   addListener(
     eventName: "compassReading",
     listenerFunc: (event: { heading: number; accuracy: number }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: "adhanEnded",
+    listenerFunc: () => void
   ): Promise<PluginListenerHandle>;
   removeAllListeners(): Promise<void>;
 }

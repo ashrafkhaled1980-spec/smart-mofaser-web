@@ -36,9 +36,14 @@ export interface NativePrayerScheduleConfig {
   requestPermissionIfNeeded?: boolean;
 }
 
-const CHANNEL_ADHAN_MAKKAH = "adhan_makkah_v1";
-const CHANNEL_ADHAN_MADINAH = "adhan_madinah_v1";
-const CHANNEL_ADHAN_EGYPT = "adhan_egypt_v1";
+const CHANNEL_ADHAN_MAKKAH = "adhan_makkah_v2";
+const CHANNEL_ADHAN_MADINAH = "adhan_madinah_v2";
+const CHANNEL_ADHAN_EGYPT = "adhan_egypt_v2";
+const LEGACY_ADHAN_CHANNEL_IDS = [
+  "adhan_makkah_v1",
+  "adhan_madinah_v1",
+  "adhan_egypt_v1",
+];
 const CHANNEL_PRE_REMINDER = "prayer_prereminder_v1";
 const CHANNEL_SALAWAT = "salawat_reminder_v1";
 const CHANNEL_SILENT_BANNER = "silent_banner_v1";
@@ -74,6 +79,14 @@ async function ensureNativeChannels(): Promise<void> {
   if (Capacitor.getPlatform() !== "android") {
     nativeChannelsReady = true;
     return;
+  }
+
+  for (const oldId of LEGACY_ADHAN_CHANNEL_IDS) {
+    try {
+      await LocalNotifications.deleteChannel({ id: oldId });
+    } catch {
+      // Ignore if legacy channel does not exist
+    }
   }
 
   const channels: Channel[] = [

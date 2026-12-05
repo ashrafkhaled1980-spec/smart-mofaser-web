@@ -291,3 +291,58 @@ export function subscribeNativeCompass(
     void PrayerWidget.stopCompass().catch(() => {});
   };
 }
+
+let activeAdhanEndListener: PluginListenerHandle | null = null;
+
+export async function stopNativeAdhan(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  if (activeAdhanEndListener) {
+    void activeAdhanEndListener.remove().catch(() => {});
+    activeAdhanEndListener = null;
+  }
+  try {
+    await PrayerWidget.stopAdhanNative();
+  } catch {
+    // ignore
+  }
+}
+
+export async function playNativeAdhan(options: {
+  muezzinId: "makkah" | "madinah" | "egypt";
+  mode: "full" | "takbir_only";
+  onEnded?: () => void;
+}): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
+  if (activeAdhanEndListener) {
+    void activeAdhanEndListener.remove().catch(() => {});
+    activeAdhanEndListener = null;
+  }
+  try {
+    const handle = await PrayerWidget.addListener("adhanEnded", () => {
+      if (activeAdhanEndListener === handle) {
+        void handle.remove().catch(() => {});
+        activeAdhanEndListener = null;
+      }
+      options.onEnded?.();
+    });
+    activeAdhanEndListener = handle;
+    const res = await PrayerWidget.playAdhanNative({
+      muezzinId: options.muezzinId,
+      mode: options.mode,
+    });
+    if (!res?.started) {
+      if (activeAdhanEndListener === handle) {
+        void handle.remove().catch(() => {});
+        activeAdhanEndListener = null;
+      }
+      return false;
+    }
+    return true;
+  } catch {
+    if (activeAdhanEndListener) {
+      void activeAdhanEndListener.remove().catch(() => {});
+      activeAdhanEndListener = null;
+    }
+    return false;
+  }
+}

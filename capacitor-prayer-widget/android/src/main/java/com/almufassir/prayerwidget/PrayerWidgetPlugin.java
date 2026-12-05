@@ -3,10 +3,15 @@ package com.almufassir.prayerwidget;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.Surface;
 import android.view.WindowManager;
@@ -32,10 +37,17 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
     private long lastCompassEmitMs = 0L;
     private float[] gravityValues = null;
     private float[] geomagneticValues = null;
+    private MediaPlayer adhanMediaPlayer = null;
+    private Handler adhanHandler = null;
+    private Runnable adhanMonitorRunnable = null;
+    private int activeAdhanToken = 0;
 
     @Override
     public void load() {
         super.load();
+        if (getContext() != null) {
+            WidgetDataStore.notifyAllWidgets(getContext());
+        }
         if (getActivity() != null && getActivity().getIntent() != null) {
             captureLaunchIntent(getActivity().getIntent(), false);
         }
@@ -285,10 +297,192 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         }
     }
 
+    private synchronized void releaseAdhanPlayer(boolean notifyEnded, int expectedToken) {
+        if (expectedToken >= 0 && expectedToken != activeAdhanToken) {
+            return;
+        }
+        activeAdhanToken += 1;
+        if (adhanHandler != null && adhanMonitorRunnable != null) {
+            adhanHandler.removeCallbacks(adhanMonitorRunnable);
+        }
+        adhanMonitorRunnable = null;
+        if (adhanMediaPlayer != null) {
+            try {
+                if (adhanMediaPlayer.isPlaying()) {
+                    adhanMediaPlayer.stop();
+                }
+            } catch (Exception ignored) {
+                // ignore stop errors on already-ended players
+            }
+            try {
+                adhanMediaPlayer.release();
+            } catch (Exception ignored) {
+                // ignore release errors
+            }
+            adhanMediaPlayer = null;
+        }
+        if (notifyEnded) {
+            notifyListeners("adhanEnded", new JSObject());
+        }
+    }
+
+    @PluginMethod
+    public void playAdhanNative(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            JSObject res = new JSObject();
+            res.put("started", false);
+            call.resolve(res);
+            return;
+        }
+
+        String muezzinId = call.getString("muezzinId", "makkah");
+        String mode = call.getString("mode", "full");
+
+        final String rawName;
+        final long fadeStartMs;
+        final long twoTakbirsEndMs;
+        if ("madinah".equals(muezzinId)) {
+            rawName = "adhan_madinah";
+            fadeStartMs = 8800L;
+            twoTakbirsEndMs = 9450L;
+        } else if ("egypt".equals(muezzinId)) {
+            rawName = "adhan_egypt";
+            fadeStartMs = 13000L;
+            twoTakbirsEndMs = 14000L;
+        } else {
+            rawName = "adhan_makkah";
+            fadeStartMs = 11400L;
+            twoTakbirsEndMs = 12400L;
+        }
+
+        int resId = ctx.getResources().getIdentifier(rawName, "raw", ctx.getPackageName());
+        if (resId == 0) {
+            JSObject res = new JSObject();
+            res.put("started", false);
+            call.resolve(res);
+            return;
+        }
+
+        releaseAdhanPlayer(false, -1);
+
+        final int playbackToken;
+        synchronized (this) {
+            playbackToken = activeAdhanToken;
+        }
+
+        MediaPlayer mp = null;
+        try {
+            mp = new MediaPlayer();
+            mp.setAudioAttributes(
+                new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            );
+            try (AssetFileDescriptor afd = ctx.getResources().openRawResourceFd(resId)) {
+                if (afd == null) {
+                    mp.release();
+                    JSObject res = new JSObject();
+                    res.put("started", false);
+                    call.resolve(res);
+                    return;
+                }
+                mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            }
+            mp.prepare();
+            mp.setVolume(1.0f, 1.0f);
+            mp.setOnCompletionListener(player -> releaseAdhanPlayer(true, playbackToken));
+            mp.setOnErrorListener((player, what, extra) -> {
+                releaseAdhanPlayer(true, playbackToken);
+                return true;
+            });
+
+            synchronized (this) {
+                if (playbackToken != activeAdhanToken) {
+                    mp.release();
+                    JSObject res = new JSObject();
+                    res.put("started", false);
+                    call.resolve(res);
+                    return;
+                }
+                adhanMediaPlayer = mp;
+            }
+
+            mp.start();
+
+            if ("takbir_only".equals(mode)) {
+                if (adhanHandler == null) {
+                    adhanHandler = new Handler(Looper.getMainLooper());
+                }
+                final MediaPlayer activeMp = mp;
+                adhanMonitorRunnable = new Runnable() {
+                    @Override
+                    public void run() {
+                        synchronized (PrayerWidgetPlugin.this) {
+                            if (playbackToken != activeAdhanToken || adhanMediaPlayer != activeMp) {
+                                return;
+                            }
+                            try {
+                                if (!activeMp.isPlaying()) {
+                                    return;
+                                }
+                                long posMs = activeMp.getCurrentPosition();
+                                if (posMs >= twoTakbirsEndMs) {
+                                    releaseAdhanPlayer(true, playbackToken);
+                                    return;
+                                }
+                                if (posMs >= fadeStartMs) {
+                                    float span = Math.max(200.0f, (float) (twoTakbirsEndMs - fadeStartMs));
+                                    float ratio = Math.max(0.0f, 1.0f - ((posMs - fadeStartMs) / span));
+                                    activeMp.setVolume(ratio, ratio);
+                                }
+                            } catch (Exception ignored) {
+                                releaseAdhanPlayer(true, playbackToken);
+                                return;
+                            }
+                        }
+                        if (adhanHandler != null) {
+                            adhanHandler.postDelayed(this, 50L);
+                        }
+                    }
+                };
+                adhanHandler.postDelayed(adhanMonitorRunnable, 50L);
+            }
+
+            JSObject res = new JSObject();
+            res.put("started", true);
+            call.resolve(res);
+        } catch (Exception err) {
+            if (mp != null) {
+                try {
+                    mp.release();
+                } catch (Exception ignored) {
+                    // ignore
+                }
+            }
+            synchronized (this) {
+                if (adhanMediaPlayer == mp) {
+                    adhanMediaPlayer = null;
+                }
+            }
+            JSObject res = new JSObject();
+            res.put("started", false);
+            call.resolve(res);
+        }
+    }
+
+    @PluginMethod
+    public void stopAdhanNative(PluginCall call) {
+        releaseAdhanPlayer(false, -1);
+        call.resolve();
+    }
+
     @Override
     protected void handleOnDestroy() {
         compassRequested = false;
         unregisterCompassSensors();
+        releaseAdhanPlayer(false, -1);
         super.handleOnDestroy();
     }
 
