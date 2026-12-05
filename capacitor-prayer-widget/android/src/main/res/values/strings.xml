@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_prayer_times_name">مواقيت الصلاة والمؤذن</string>
+    <string name="widget_prayer_times_desc">عرض مواقيت الصلوات الخمس والعد التنازلي للصلاة القادمة</string>
+    <string name="widget_next_prayer_name">الصلاة القادمة (مصغر)</string>
+    <string name="widget_next_prayer_desc">بطاقة سريعة للصلاة القادمة والوقت المتبقي</string>
+    <string name="widget_mushaf_adhkar_name">المصحف والأذكار اليومي</string>
+    <string name="widget_mushaf_adhkar_desc">آية وذكر يومي مع اختصار سريع للمصحف والقبلة</string>
+</resources>

@@ -98,6 +98,10 @@ interface MuadhinViewProps {
   onNavigate: (section: AppSection) => void;
   onOpenMosqueFinder: () => void;
   onRefreshNativeNotifications?: () => void;
+  autoSilentPrayer?: boolean;
+  silentPolicyGranted?: boolean;
+  onToggleAutoSilentPrayer?: () => void;
+  onRequestSilentPolicyAccess?: () => void;
 }
 
 const ORDERED_PRAYERS: PrayerKey[] = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
@@ -143,6 +147,10 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   onNavigate,
   onOpenMosqueFinder,
   onRefreshNativeNotifications,
+  autoSilentPrayer = false,
+  silentPolicyGranted = true,
+  onToggleAutoSilentPrayer,
+  onRequestSilentPolicyAccess,
 }) => {
   const { lang, t } = useLanguage();
   const [adhanPlaying, setAdhanPlaying] = useState(false);
@@ -1003,6 +1011,56 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
                       <span className="text-[10px] text-amber-700 dark:text-amber-300">
                         {t("الإشعارات محظورة من المتصفح — اسمح بها من إعدادات الموقع", "Notifications blocked in browser")}
                       </span>
+                    )}
+                  </div>
+
+                  {/* تحويل الهاتف لصامت تلقائياً بعد الأذان بـ 10 دقائق لمدة 20 دقيقة */}
+                  <div className="pt-2.5 border-t border-[#E5DEC9]/70 dark:border-[#242C29] space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-semibold text-[#1C1917] dark:text-[#F2EFE9]">
+                        <VolumeX className="w-3.5 h-3.5 text-[#14532D] dark:text-[#34D399]" />
+                        <span>{t("صامت تلقائي أثناء الصلاة:", "Auto-Silent for Prayer:")}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onToggleAutoSilentPrayer?.()}
+                        aria-pressed={autoSilentPrayer}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors cursor-pointer ${
+                          autoSilentPrayer
+                            ? "bg-[#14532D] text-white border-[#14532D] dark:bg-[#10B981] dark:text-[#052E16] dark:border-[#10B981]"
+                            : "bg-[#FBF9F5] dark:bg-[#131715] text-[#57534E] dark:text-[#A8A29E] border-[#D6CEBE] dark:border-[#2D3733] hover:border-[#14532D]"
+                        }`}
+                      >
+                        {autoSilentPrayer ? (
+                          <>
+                            <VolumeX className="w-3 h-3" />
+                            <span>{t("مفعّل (اضغط للإيقاف)", "ON (Tap to Stop)")}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3 h-3" />
+                            <span>{t("متوقف (اضغط للتشغيل)", "OFF (Tap to Enable)")}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-[#78716C] dark:text-[#A8A29E] leading-relaxed">
+                      {t(
+                        "يتحول الهاتف تلقائياً إلى الوضع الصامت بعد كل أذان بـ 10 دقائق لمدة 20 دقيقة فقط ثم يعود لوضعه الطبيعي.",
+                        "Automatically switches phone to Silent 10 minutes after Adhan for 20 minutes only, then restores sound."
+                      )}
+                    </p>
+                    {autoSilentPrayer && !silentPolicyGranted && (
+                      <button
+                        type="button"
+                        onClick={() => onRequestSilentPolicyAccess?.()}
+                        className="text-[10px] font-bold text-[#855E2A] dark:text-[#FBBF24] underline hover:opacity-80 cursor-pointer text-start"
+                      >
+                        {t(
+                          "اضغط هنا لمنح صلاحية «عدم الإزعاج» ليتمكن التطبيق من كتم الهاتف تلقائياً",
+                          "Tap here to grant Do Not Disturb access so silent mode works automatically"
+                        )}
+                      </button>
                     )}
                   </div>
                 </div>

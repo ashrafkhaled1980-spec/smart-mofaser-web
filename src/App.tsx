@@ -49,6 +49,14 @@ import {
   scheduleNativePrayerNotifications,
   showMobilePrayerNotification,
 } from "./utils/prayerNotifications";
+import {
+  checkSilentPolicyAccess,
+  openSilentPolicySettings,
+  refreshNativeHomeWidgets,
+  subscribeWidgetNavigation,
+  syncNativeHomeWidgets,
+  syncNativePrayerSilentWindows,
+} from "./utils/widgetBridge";
 import { App as CapacitorApp } from "@capacitor/app";
 
 type FullscreenDoc = Document & {
@@ -365,6 +373,10 @@ function AppContent() {
   const [salawatEnabled, setSalawatEnabled] = useState<boolean>(
     () => localStorage.getItem("noor_salawat_enabled") === "1"
   );
+  const [autoSilentPrayer, setAutoSilentPrayer] = useState<boolean>(
+    () => localStorage.getItem("noor_auto_silent_prayer") === "1"
+  );
+  const [silentPolicyGranted, setSilentPolicyGranted] = useState<boolean>(true);
   const [salawatIntervalHours, setSalawatIntervalHours] = useState<number>(() => {
     const saved = Number(localStorage.getItem("noor_salawat_hours"));
     return Number.isInteger(saved) && saved >= 1 && saved <= 12 ? saved : 1;
@@ -1019,6 +1031,107 @@ function AppContent() {
     return () => window.clearTimeout(timer);
   }, [syncNativeSchedule]);
 
+  // Keep Android home screen widgets synced with prayer times, city, Hijri date, and last read page
+  useEffect(() => {
+    if (!isNativeMobileApp()) return;
+    void syncNativeHomeWidgets({
+      lang,
+      locationLabel,
+      latitude: activeCoords.latitude,
+      longitude: activeCoords.longitude,
+      methodId,
+      madhabId,
+      schedule,
+      lastSurahNumber: lastRead.surahNumber,
+      lastAyahNumber: lastRead.ayahNumber,
+      lastMushafPage: mushafPage,
+      now,
+    });
+  }, [
+    lang,
+    locationLabel,
+    activeCoords.latitude,
+    activeCoords.longitude,
+    methodId,
+    madhabId,
+    schedule,
+    lastRead.surahNumber,
+    lastRead.ayahNumber,
+    mushafPage,
+    now,
+  ]);
+
+  // Handle launches from home screen widget buttons and refresh widgets when app resumes
+  useEffect(() => {
+    if (!isNativeMobileApp()) return;
+    const unsubNav = subscribeWidgetNavigation((targetSection) => {
+      navigateToSection(targetSection);
+      if (targetSection === "mushaf") {
+        void requestAppFullscreen();
+      }
+    });
+    let appStateHandle: { remove?: () => Promise<void> } | null = null;
+    void CapacitorApp.addListener("appStateChange", ({ isActive }: { isActive: boolean }) => {
+      if (isActive) {
+        void refreshNativeHomeWidgets();
+        void checkSilentPolicyAccess().then((granted) => {
+          setSilentPolicyGranted(granted);
+        });
+      }
+    }).then((handle) => {
+      appStateHandle = handle;
+    });
+
+    return () => {
+      unsubNav();
+      if (appStateHandle && typeof appStateHandle.remove === "function") {
+        void appStateHandle.remove().catch(() => {});
+      }
+    };
+  }, [navigateToSection]);
+
+  useEffect(() => {
+    localStorage.setItem("noor_auto_silent_prayer", autoSilentPrayer ? "1" : "0");
+  }, [autoSilentPrayer]);
+
+  useEffect(() => {
+    if (!isNativeMobileApp()) return;
+    let active = true;
+    void checkSilentPolicyAccess().then((granted) => {
+      if (!active) return;
+      setSilentPolicyGranted(granted);
+      void syncNativePrayerSilentWindows({
+        enabled: autoSilentPrayer,
+        latitude: activeCoords.latitude,
+        longitude: activeCoords.longitude,
+        methodId,
+        madhabId,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    autoSilentPrayer,
+    silentPolicyGranted,
+    activeCoords.latitude,
+    activeCoords.longitude,
+    methodId,
+    madhabId,
+  ]);
+
+  const handleToggleAutoSilentPrayer = useCallback(async () => {
+    const next = !autoSilentPrayer;
+    setAutoSilentPrayer(next);
+    if (next && isNativeMobileApp()) {
+      const granted = await checkSilentPolicyAccess();
+      setSilentPolicyGranted(granted);
+      if (!granted) {
+        void openSilentPolicySettings();
+      }
+    }
+  }, [autoSilentPrayer]);
+
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col bg-[#FBF9F5] text-[#1C1917] dark:bg-[#0D1110] dark:text-[#F2EFE9] transition-colors duration-200">
       {activeSection !== "mushaf" && (
@@ -1192,6 +1305,10 @@ function AppContent() {
             onNavigate={navigateToSection}
             onOpenMosqueFinder={openMosqueFinder}
             onRefreshNativeNotifications={() => syncNativeSchedule(true)}
+            autoSilentPrayer={autoSilentPrayer}
+            silentPolicyGranted={silentPolicyGranted}
+            onToggleAutoSilentPrayer={() => void handleToggleAutoSilentPrayer()}
+            onRequestSilentPolicyAccess={() => void openSilentPolicySettings()}
           />
         )}
 

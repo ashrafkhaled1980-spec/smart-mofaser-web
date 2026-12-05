@@ -7,9 +7,11 @@ import {
   TASBIH_PRESETS,
   TASBIH_PRESETS_EN,
 } from "../data/citiesAndAdhkar";
+import { Capacitor } from "@capacitor/core";
 import type { ComputedPrayerTimes, DhikrItem } from "../types/islamic";
 import { playSoftClick, requestAndPlayGeminiTts, stopActiveTts } from "../utils/audioEngine";
 import { useLanguage } from "../utils/i18n";
+import { subscribeNativeCompass } from "../utils/widgetBridge";
 
 interface QiblaAdhkarViewProps {
   schedule: ComputedPrayerTimes;
@@ -31,8 +33,11 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
     "idle" | "checking" | "live" | "unsupported" | "permission_required" | "denied"
   >("idle");
   const [compassStatus, setCompassStatus] = useState<string>("");
+  const [compassAccuracy, setCompassAccuracy] = useState<"high" | "medium" | "low" | null>(null);
+  const [isCalibrating, setIsCalibrating] = useState(false);
   const hasAbsoluteRef = useRef<boolean>(false);
   const compassCleanupRef = useRef<(() => void) | null>(null);
+  const calibrationTimerRef = useRef<number | null>(null);
   const [relativeQiblaRotation, setRelativeQiblaRotation] = useState<number>(schedule.qiblaAngle);
 
   // Adhkar state
@@ -63,67 +68,131 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
     localStorage.setItem("noor_tasbih_total", String(tasbihTotal));
   }, [tasbihTotal]);
 
-  const attachCompassListeners = useCallback(() => {
+  const attachWebCompassListeners = useCallback(() => {
     compassCleanupRef.current?.();
     compassCleanupRef.current = null;
 
     if (typeof window === "undefined") return () => {};
-    if (!("DeviceOrientationEvent" in window)) {
-      setSensorState("unsupported");
-      setCompassStatus(
-        t(
-          "المتصفح لا يدعم مستشعر الاتجاه؛ يُعرض اتجاه القبلة الثابت نسبةً للشمال الحقيقي.",
-          "Browser does not support orientation sensors; showing fixed Qibla bearing from true North."
-        )
-      );
-      return () => {};
-    }
 
     hasAbsoluteRef.current = false;
     let receivedValidSample = false;
+    let receivedRelativeOnly = false;
     setSensorState("checking");
 
-    const screenOffset =
+    const getScreenAngle = () =>
       typeof window.screen?.orientation?.angle === "number"
         ? window.screen.orientation.angle
         : 0;
 
+    let absSensor: { stop?: () => void } | null = null;
+    try {
+      const AbsCtor = (
+        window as unknown as {
+          AbsoluteOrientationSensor?: new (opts?: {
+            frequency?: number;
+            referenceFrame?: string;
+          }) => {
+            quaternion?: number[];
+            addEventListener: (ev: string, fn: () => void) => void;
+            start: () => void;
+            stop: () => void;
+          };
+        }
+      ).AbsoluteOrientationSensor;
+
+      if (AbsCtor) {
+        const sensor = new AbsCtor({ frequency: 25, referenceFrame: "screen" });
+        sensor.addEventListener("reading", () => {
+          const q = sensor.quaternion;
+          if (!q || q.length < 4) return;
+          const [x, y, z, w] = q;
+          const sinyCosp = 2 * (w * z + x * y);
+          const cosyCosp = 1 - 2 * (y * y + z * z);
+          const yawRad = Math.atan2(sinyCosp, cosyCosp);
+          const heading = (360 - ((yawRad * 180) / Math.PI) + 360) % 360;
+          hasAbsoluteRef.current = true;
+          receivedValidSample = true;
+          setDeviceHeading(heading);
+          setCompassAccuracy("high");
+          setSensorState("live");
+          setCompassStatus("");
+        });
+        sensor.addEventListener("error", () => {
+          absSensor = null;
+        });
+        sensor.start();
+        absSensor = sensor;
+      }
+    } catch {
+      absSensor = null;
+    }
+
     const handleOrientation = (ev: DeviceOrientationEvent, isAbsoluteEvent: boolean) => {
-      const webkitHeading = (ev as unknown as { webkitCompassHeading?: number })
-        .webkitCompassHeading;
+      const ext = ev as unknown as {
+        webkitCompassHeading?: number;
+        webkitCompassAccuracy?: number;
+      };
+      const screenOffset = getScreenAngle();
 
       let nextHeading: number | null = null;
-      if (typeof webkitHeading === "number" && !Number.isNaN(webkitHeading)) {
-        nextHeading = (webkitHeading + screenOffset + 360) % 360;
+      let isTrueNorth = false;
+
+      if (typeof ext.webkitCompassHeading === "number" && !Number.isNaN(ext.webkitCompassHeading)) {
+        nextHeading = (ext.webkitCompassHeading + screenOffset + 360) % 360;
+        isTrueNorth = true;
+        if (typeof ext.webkitCompassAccuracy === "number") {
+          setCompassAccuracy(
+            ext.webkitCompassAccuracy <= 15
+              ? "high"
+              : ext.webkitCompassAccuracy <= 30
+              ? "medium"
+              : "low"
+          );
+        }
       } else if (isAbsoluteEvent || ev.absolute === true) {
         if (typeof ev.alpha === "number" && !Number.isNaN(ev.alpha)) {
           hasAbsoluteRef.current = true;
+          isTrueNorth = true;
           nextHeading = (360 - ev.alpha + screenOffset) % 360;
         }
       } else if (!hasAbsoluteRef.current && typeof ev.alpha === "number" && !Number.isNaN(ev.alpha)) {
         nextHeading = (360 - ev.alpha + screenOffset) % 360;
+        receivedRelativeOnly = true;
       }
 
-      if (nextHeading !== null) {
+      if (nextHeading !== null && (isTrueNorth || !hasAbsoluteRef.current)) {
         receivedValidSample = true;
         setDeviceHeading(nextHeading);
         setSensorState("live");
-        setCompassStatus("");
+        if (isTrueNorth) {
+          setCompassStatus("");
+        } else if (receivedRelativeOnly) {
+          setCompassAccuracy("low");
+          setCompassStatus(
+            t(
+              "المتصفح يوفّر قراءة نسبية؛ حرّك الهاتف على شكل ∞ للمعايرة أو افتح تطبيق الجوال للبوصلة المغناطيسية الدقيقة.",
+              "Browser provides relative orientation; wave phone in a figure-8 to calibrate or use the mobile app."
+            )
+          );
+        }
       }
     };
 
     const onAbsolute = (ev: Event) => handleOrientation(ev as DeviceOrientationEvent, true);
     const onRelative = (ev: Event) => handleOrientation(ev as DeviceOrientationEvent, false);
 
-    window.addEventListener("deviceorientationabsolute", onAbsolute, true);
-    window.addEventListener("deviceorientation", onRelative, true);
+    if ("DeviceOrientationEvent" in window) {
+      window.addEventListener("deviceorientationabsolute", onAbsolute, true);
+      window.addEventListener("deviceorientation", onRelative, true);
+    }
 
     const checkTimer = window.setTimeout(() => {
       if (!receivedValidSample) {
         setSensorState("unsupported");
+        setCompassAccuracy(null);
         setCompassStatus(
           t(
-            "لم تصل قراءة من مستشعر البوصلة — إما أن الهاتف لا يحتوي على بوصلة مغناطيسية أو أن المتصفح يمنع المستشعر، لذا يعرض المؤشر اتجاه القبلة الثابت من الشمال الحقيقي.",
+            "لم تصل قراءة من مستشعر البوصلة — إما أن الجهاز لا يحتوي على بوصلة مغناطيسية أو أن المتصفح يمنع المستشعر، لذا يعرض المؤشر اتجاه القبلة الثابت من الشمال الحقيقي.",
             "No compass sensor reading received — your device may lack a magnetometer or the browser restricts orientation sensors, so the needle shows the fixed Qibla bearing from true North."
           )
         );
@@ -132,58 +201,131 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
 
     const cleanup = () => {
       window.clearTimeout(checkTimer);
-      window.removeEventListener("deviceorientationabsolute", onAbsolute, true);
-      window.removeEventListener("deviceorientation", onRelative, true);
+      try {
+        absSensor?.stop?.();
+      } catch {
+        // ignore
+      }
+      if ("DeviceOrientationEvent" in window) {
+        window.removeEventListener("deviceorientationabsolute", onAbsolute, true);
+        window.removeEventListener("deviceorientation", onRelative, true);
+      }
     };
     compassCleanupRef.current = cleanup;
     return cleanup;
   }, [t]);
 
+  const attachCompassListeners = useCallback(() => {
+    compassCleanupRef.current?.();
+    compassCleanupRef.current = null;
+
+    if (Capacitor.isNativePlatform()) {
+      setSensorState("checking");
+      let receivedNativeSample = false;
+      const stopNative = subscribeNativeCompass(
+        ({ heading, accuracy }) => {
+          receivedNativeSample = true;
+          setDeviceHeading(heading);
+          setCompassAccuracy(
+            accuracy >= 3 ? "high" : accuracy === 2 ? "medium" : "low"
+          );
+          setSensorState("live");
+          setCompassStatus("");
+        },
+        () => {
+          if (!receivedNativeSample) {
+            attachWebCompassListeners();
+          }
+        }
+      );
+
+      const fallbackTimer = window.setTimeout(() => {
+        if (!receivedNativeSample) {
+          stopNative();
+          attachWebCompassListeners();
+        }
+      }, 1500);
+
+      const cleanup = () => {
+        window.clearTimeout(fallbackTimer);
+        stopNative();
+      };
+      compassCleanupRef.current = cleanup;
+      return cleanup;
+    }
+
+    return attachWebCompassListeners();
+  }, [attachWebCompassListeners]);
+
   useEffect(() => {
     if (activeTab !== "qibla") {
       compassCleanupRef.current?.();
       compassCleanupRef.current = null;
+      if (calibrationTimerRef.current !== null) {
+        window.clearTimeout(calibrationTimerRef.current);
+        calibrationTimerRef.current = null;
+      }
+      setIsCalibrating(false);
       return;
     }
-    const DevOrient = window.DeviceOrientationEvent as unknown as {
-      requestPermission?: () => Promise<"granted" | "denied">;
-    };
-    if (DevOrient && typeof DevOrient.requestPermission === "function") {
-      setSensorState("permission_required");
-      setCompassStatus(
-        t(
-          "اضغط على «معايرة مستشعر الجوال» للسماح بالوصول إلى البوصلة.",
-          "Tap 'Calibrate Device Compass' to grant compass permission."
-        )
-      );
-      return;
+    if (!Capacitor.isNativePlatform()) {
+      const DevOrient = window.DeviceOrientationEvent as unknown as {
+        requestPermission?: () => Promise<"granted" | "denied">;
+      };
+      if (DevOrient && typeof DevOrient.requestPermission === "function") {
+        setSensorState("permission_required");
+        setCompassStatus(
+          t(
+            "اضغط على «معايرة مستشعر الجوال» للسماح بالوصول إلى البوصلة.",
+            "Tap 'Calibrate Device Compass' to grant compass permission."
+          )
+        );
+        return;
+      }
     }
     return attachCompassListeners();
   }, [activeTab, attachCompassListeners, t]);
 
   const enableCompassSensor = async () => {
-    const DevOrient = window.DeviceOrientationEvent as unknown as {
-      requestPermission?: () => Promise<"granted" | "denied">;
-    };
-    if (DevOrient && typeof DevOrient.requestPermission === "function") {
-      try {
-        const perm = await DevOrient.requestPermission();
-        if (perm !== "granted") {
-          setSensorState("denied");
+    if (calibrationTimerRef.current !== null) {
+      window.clearTimeout(calibrationTimerRef.current);
+      calibrationTimerRef.current = null;
+    }
+    setIsCalibrating(true);
+    setDeviceHeading(null);
+    setCompassStatus("");
+
+    if (!Capacitor.isNativePlatform()) {
+      const DevOrient = window.DeviceOrientationEvent as unknown as {
+        requestPermission?: () => Promise<"granted" | "denied">;
+      };
+      if (DevOrient && typeof DevOrient.requestPermission === "function") {
+        try {
+          const perm = await DevOrient.requestPermission();
+          if (perm !== "granted") {
+            setIsCalibrating(false);
+            setSensorState("denied");
+            setCompassStatus(
+              t("لم يتم منح صلاحية مستشعر البوصلة.", "Compass sensor permission denied.")
+            );
+            return;
+          }
+        } catch {
+          setIsCalibrating(false);
+          setSensorState("unsupported");
           setCompassStatus(
-            t("لم يتم منح صلاحية مستشعر البوصلة.", "Compass sensor permission denied.")
+            t("تعذر تفعيل مستشعر البوصلة على هذا الجهاز.", "Could not enable compass sensor.")
           );
           return;
         }
-      } catch {
-        setSensorState("unsupported");
-        setCompassStatus(
-          t("تعذر تفعيل مستشعر البوصلة على هذا الجهاز.", "Could not enable compass sensor.")
-        );
-        return;
       }
     }
+
     attachCompassListeners();
+    calibrationTimerRef.current = window.setTimeout(() => {
+      setIsCalibrating(false);
+      calibrationTimerRef.current = null;
+    }, 5500);
   };
 
   const activeHeading = sensorState === "live" && deviceHeading !== null ? deviceHeading : 0;
@@ -471,9 +613,36 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
                   `البوصلة الحية مفعّلة · اتجاه الهاتف الحالي: ${Math.round(deviceHeading)}°`,
                   `Live compass active · Device heading: ${Math.round(deviceHeading)}°`
                 )}
+                {compassAccuracy && (
+                  <>
+                    {" · "}
+                    {compassAccuracy === "high"
+                      ? t("الدقة: عالية", "Accuracy: High")
+                      : compassAccuracy === "medium"
+                      ? t("الدقة: متوسطة", "Accuracy: Medium")
+                      : t("الدقة: منخفضة", "Accuracy: Low")}
+                  </>
+                )}
               </p>
             )}
           </div>
+
+          {isCalibrating && (
+            <div className="w-full max-w-md px-4 py-3 rounded-xl border border-[#14532D]/30 bg-[#14532D]/[0.06] dark:bg-[#10B981]/10 text-xs text-[#14532D] dark:text-[#6EE7B7] space-y-1">
+              <p className="font-bold">
+                {t(
+                  "جاري معايرة البوصلة (∞)...",
+                  "Calibrating compass sensor (∞)..."
+                )}
+              </p>
+              <p>
+                {t(
+                  "حرّك الجوال في الهواء على شكل رقم 8 لمدة ٥ ثوانٍ وبعيداً عن المعادن المغناطيسية.",
+                  "Move your phone smoothly in a figure-8 motion for 5 seconds away from magnets."
+                )}
+              </p>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
@@ -481,8 +650,10 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
               onClick={enableCompassSensor}
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-[#14532D] text-[#FBF9F5] dark:bg-[#10B981] dark:text-[#052E16] cursor-pointer"
             >
-              <Compass className="w-4 h-4" />
-              {sensorState === "live"
+              <Compass className={`w-4 h-4 ${isCalibrating ? "animate-spin" : ""}`} />
+              {isCalibrating
+                ? t("جاري المعايرة...", "Calibrating...")
+                : sensorState === "live"
                 ? t("إعادة معايرة البوصلة", "Recalibrate Compass")
                 : t("معايرة مستشعر الجوال", "Calibrate Device Compass")}
             </button>

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application>
+        <receiver
+            android:name="com.almufassir.prayerwidget.PrayerTimesWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_prayer_times_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.almufassir.prayerwidget.ACTION_REFRESH_WIDGETS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/prayer_times_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.almufassir.prayerwidget.NextPrayerCompactWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_next_prayer_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.almufassir.prayerwidget.ACTION_REFRESH_WIDGETS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/next_prayer_compact_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.almufassir.prayerwidget.MushafAdhkarWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_mushaf_adhkar_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.almufassir.prayerwidget.ACTION_NEXT_DHIKR" />
+                <action android:name="com.almufassir.prayerwidget.ACTION_REFRESH_WIDGETS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mushaf_adhkar_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.almufassir.prayerwidget.PrayerSilentReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.almufassir.prayerwidget.ACTION_ENABLE_SILENT" />
+                <action android:name="com.almufassir.prayerwidget.ACTION_RESTORE_SOUND" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

@@ -76,6 +76,7 @@ import {
   searchEnglishAyahOffline,
 } from "../utils/offlineQuran";
 import { startAudioRecording, type ActiveAudioRecorder } from "../utils/voiceRecorder";
+import { setNativeImmersiveFullscreen } from "../utils/widgetBridge";
 import { MushafBookPage, toArabicDigits } from "./MushafBookPage";
 
 interface MushafViewProps {
@@ -290,29 +291,72 @@ export const MushafView: React.FC<MushafViewProps> = ({
     return Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
   });
   const attemptedAutoFullscreenRef = useRef(false);
+  const hadBrowserFullscreenRef = useRef(false);
+
+  const applySystemFullscreen = useCallback((enable: boolean) => {
+    void setNativeImmersiveFullscreen(enable);
+    if (typeof document === "undefined") return;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const active = Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
+    try {
+      if (enable && !active) {
+        const el = document.documentElement as HTMLElement & {
+          webkitRequestFullscreen?: () => Promise<void> | void;
+        };
+        if (typeof el.requestFullscreen === "function") {
+          void Promise.resolve(el.requestFullscreen({ navigationUI: "hide" })).catch(() => {});
+        } else if (typeof el.webkitRequestFullscreen === "function") {
+          void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+        }
+      } else if (!enable && active) {
+        if (typeof document.exitFullscreen === "function") {
+          void Promise.resolve(document.exitFullscreen()).catch(() => {});
+        } else if (typeof doc.webkitExitFullscreen === "function") {
+          void Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore if browser Fullscreen API is unavailable
+    }
+  }, []);
 
   useEffect(() => {
     const syncFullscreen = () => {
       const doc = document as Document & { webkitFullscreenElement?: Element | null };
-      setIsFullscreen(Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement));
+      const browserFs = Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
+      if (browserFs) {
+        hadBrowserFullscreenRef.current = true;
+        setIsFullscreen(true);
+      } else if (hadBrowserFullscreenRef.current) {
+        hadBrowserFullscreenRef.current = false;
+        setIsFullscreen(false);
+        setExpandedWriting(false);
+      }
     };
-    syncFullscreen();
     document.addEventListener("fullscreenchange", syncFullscreen);
     document.addEventListener("webkitfullscreenchange", syncFullscreen);
     return () => {
       document.removeEventListener("fullscreenchange", syncFullscreen);
       document.removeEventListener("webkitfullscreenchange", syncFullscreen);
+      void setNativeImmersiveFullscreen(false);
     };
   }, []);
 
   const ensureFullscreenOnce = useCallback(() => {
     if (attemptedAutoFullscreenRef.current || typeof document === "undefined") return;
-    const doc = document as Document & { webkitFullscreenElement?: Element | null };
-    if (document.fullscreenElement ?? doc.webkitFullscreenElement) {
-      attemptedAutoFullscreenRef.current = true;
-      return;
-    }
     attemptedAutoFullscreenRef.current = true;
+    const isLandscapePhone =
+      typeof window !== "undefined" &&
+      window.innerWidth > window.innerHeight &&
+      Math.min(window.innerWidth, window.innerHeight) < 560;
+    if (isLandscapePhone) {
+      void setNativeImmersiveFullscreen(true);
+    }
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    if (document.fullscreenElement ?? doc.webkitFullscreenElement) return;
     const el = document.documentElement as HTMLElement & {
       webkitRequestFullscreen?: () => Promise<void> | void;
     };
@@ -328,33 +372,12 @@ export const MushafView: React.FC<MushafViewProps> = ({
   }, []);
 
   const handleToggleFullscreen = useCallback(() => {
-    if (typeof document === "undefined") return;
-    const doc = document as Document & {
-      webkitFullscreenElement?: Element | null;
-      webkitExitFullscreen?: () => Promise<void> | void;
-    };
-    const active = Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
-    try {
-      if (active) {
-        if (typeof document.exitFullscreen === "function") {
-          void Promise.resolve(document.exitFullscreen()).catch(() => {});
-        } else if (typeof doc.webkitExitFullscreen === "function") {
-          void Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
-        }
-      } else {
-        const el = document.documentElement as HTMLElement & {
-          webkitRequestFullscreen?: () => Promise<void> | void;
-        };
-        if (typeof el.requestFullscreen === "function") {
-          void Promise.resolve(el.requestFullscreen({ navigationUI: "hide" })).catch(() => {});
-        } else if (typeof el.webkitRequestFullscreen === "function") {
-          void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
-        }
-      }
-    } catch {
-      // Ignore if fullscreen is unavailable
-    }
-  }, []);
+    attemptedAutoFullscreenRef.current = true;
+    const next = !(isFullscreen || expandedWriting);
+    setIsFullscreen(next);
+    setExpandedWriting(next);
+    applySystemFullscreen(next);
+  }, [isFullscreen, expandedWriting, applySystemFullscreen]);
 
   // Keep screen awake while reading in the Mushaf
   useEffect(() => {
@@ -873,8 +896,12 @@ export const MushafView: React.FC<MushafViewProps> = ({
   }, [currentPage, setCurrentPage]);
 
   const handleToggleExpandedWriting = useCallback(() => {
-    setExpandedWriting((prev) => !prev);
-  }, []);
+    attemptedAutoFullscreenRef.current = true;
+    const next = !expandedWriting;
+    setExpandedWriting(next);
+    setIsFullscreen(next);
+    applySystemFullscreen(next);
+  }, [expandedWriting, applySystemFullscreen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1120,8 +1147,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
           translation ? ` ${translation}` : ""
         }`;
         await requestAndPlayGeminiTts(fallbackEnglish, {
-          voiceName: "Kore",
-          style: "Calm, clear, reverent English narration of Quranic meaning and commentary",
+          voiceName: "Fenrir",
+          style: "Deep, calm, clear, authoritative mature male English narration of Quranic meaning and commentary",
           translateToEnglish: true,
           englishMeta: {
             surahEnglishName: englishSurah,
@@ -1136,8 +1163,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
       } else {
         const content = `الآية ${ayahNumInSurah} من ${surahName}: ${text}. ${tafsirLabelAr}: ${chosenTafsir}`;
         await requestAndPlayGeminiTts(content, {
-          voiceName: "Kore",
-          style: "Calm, clear, reverent Classical Arabic Quranic explanation",
+          voiceName: "Fenrir",
+          style: "Deep, calm, clear, authoritative mature male Classical Arabic Quranic scholarly explanation",
           onEnded: () => setTtsActiveAyahNum(null),
         });
       }
@@ -1492,6 +1519,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
           onOpenBookmarksDrawer={() => openDrawerOnTab("bookmarks")}
           onOpenSearchDrawer={() => openDrawerOnTab("search")}
           onExitToMain={() => {
+            applySystemFullscreen(false);
             onNavigateSection?.("muadhin");
           }}
           isFullscreen={isFullscreen}
