@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Loader2, Mic, Send, Square, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import type { ChatMessage, ChatModelId, ScholarRoleId } from "../types/islamic";
-import { postGeminiEndpoint } from "../utils/aiClient";
+import { postGeminiEndpoint, postScholarInterpret } from "../utils/aiClient";
 import { requestAndPlayGeminiTts, stopActiveTts } from "../utils/audioEngine";
 import { useLanguage } from "../utils/i18n";
 import {
@@ -95,6 +95,7 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
     }
   });
   const [sending, setSending] = useState(false);
+  const [loadingSeconds, setLoadingSeconds] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [playingMsgId, setPlayingMsgId] = useState<string | null>(null);
   const [ttsError, setTtsError] = useState<string | null>(null);
@@ -124,6 +125,17 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
     threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
 
+  useEffect(() => {
+    if (!sending) {
+      setLoadingSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setLoadingSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [sending]);
+
   const sendMessage = async (textToSend?: string) => {
     const trimmed = (textToSend ?? input).trim();
     if (!trimmed || sending) return;
@@ -143,8 +155,7 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
     setSending(true);
 
     try {
-      const data = await postGeminiEndpoint<{ text?: string; model?: ChatModelId; error?: string }>(
-        "/api/gemini/chat",
+      const data = await postScholarInterpret<{ text?: string; model?: ChatModelId; error?: string }>(
         {
           messages: nextHistory.map((m) => ({ role: m.role, text: m.text })),
           roleId,
@@ -481,8 +492,26 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
 
           {sending && (
             <div className="flex justify-end">
-              <div className="px-4 py-3 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-[#FBF9F5] dark:bg-[#111614] text-xs text-[#57534E] dark:text-[#A8A29E]">
-                {t("جاري إعداد الإجابة العلمية...", "Preparing scholarly response...")}
+              <div className="max-w-[88%] sm:max-w-[78%] px-4 py-3.5 rounded-2xl border border-[#14532D]/25 dark:border-[#34D399]/30 bg-[#FBF9F5] dark:bg-[#111614] text-xs sm:text-sm text-[#1C1917] dark:text-[#F2EFE9] flex items-start gap-3 shadow-xs">
+                <Loader2 className="w-4 h-4 animate-spin text-[#14532D] dark:text-[#34D399] shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    {loadingSeconds >= 4
+                      ? t(
+                          "جاري تشغيل الخادم وتحضير الإجابة العلمية...",
+                          "Waking up server & preparing scholarly response..."
+                        )
+                      : t("جاري إعداد الإجابة العلمية...", "Preparing scholarly response...")}
+                  </p>
+                  {loadingSeconds >= 4 && (
+                    <p className="text-[11px] text-[#57534E] dark:text-[#A8A29E] leading-relaxed">
+                      {t(
+                        `قد يستغرق الاتصال الأول بالخادم بضع ثوانٍ، يرجى الانتظار (${loadingSeconds} ث)...`,
+                        `First connection to the backend server may take a moment, please wait (${loadingSeconds}s)...`
+                      )}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -546,8 +575,8 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
             disabled={!input.trim() || sending || recording}
             className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-medium rounded-xl bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] disabled:opacity-50 cursor-pointer shrink-0"
           >
-            <Send className="w-4 h-4" />
-            {t("إرسال", "Send")}
+            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            {sending ? t("جاري التحميل...", "Loading...") : t("إرسال", "Send")}
           </button>
         </form>
       </section>

@@ -1,0 +1,21 @@
+{
+  "name": "almufassir-scholar-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Express backend for Al-Mufassir AI Scholar (/api/interpret) designed for Render deployment",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2"
+  }
+}

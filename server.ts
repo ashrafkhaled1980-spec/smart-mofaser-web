@@ -241,6 +241,22 @@ function normalizeUthmaniText(text: string): string {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: "12mb" }));
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+    } else {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+    }
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   // 0. Server AI configuration check (never returns secret values)
   app.get("/api/gemini/status", (_req: Request, res: Response) => {
@@ -249,8 +265,8 @@ async function startServer() {
     });
   });
 
-  // 1. Multi-turn Gemini Chatbot Endpoint
-  app.post("/api/gemini/chat", async (req: Request, res: Response) => {
+  // 1. Multi-turn Gemini Chatbot Endpoint (/api/gemini/chat and /api/interpret)
+  const handleScholarChat = async (req: Request, res: Response) => {
     try {
       const { messages, roleId, model, contextVerse } = req.body as {
         messages?: Array<{ role: "user" | "model"; text: string }>;
@@ -369,7 +385,10 @@ async function startServer() {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
     }
-  });
+  };
+
+  app.post("/api/gemini/chat", handleScholarChat);
+  app.post("/api/interpret", handleScholarChat);
 
   // 2. Gemini Text-to-Speech Endpoint (gemini-3.8-flash-lite-tts via v1beta)
   app.post("/api/gemini/tts", async (req: Request, res: Response) => {
