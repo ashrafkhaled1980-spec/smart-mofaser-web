@@ -5,7 +5,7 @@ import { Capacitor } from "@capacitor/core";
 // (or set VITE_SCHOLAR_API_URL in .env during build).
 export const SCHOLAR_RENDER_URL =
   ((import.meta.env?.VITE_SCHOLAR_API_URL as string | undefined) || "").trim() ||
-  "https://YOUR-BACKEND-URL.onrender.com/api/interpret";
+  "https://smart-mofaser-web-interpreter-backend.onrender.com/api/interpret";
 
 function resolveScholarEndpoint(): string {
   const isPlaceholder = SCHOLAR_RENDER_URL.includes("YOUR-BACKEND-URL.onrender.com");
