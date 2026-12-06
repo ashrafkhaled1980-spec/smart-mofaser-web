@@ -360,7 +360,7 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
       </aside>
 
       {/* Main Scrollable Chat Thread */}
-      <section className="lg:col-span-8 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] flex flex-col h-[74vh] min-h-[540px] overflow-hidden">
+      <section className="lg:col-span-8 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] flex flex-col h-[calc(100vh-130px)] sm:h-[74vh] min-h-[460px] overflow-hidden">
         <div className="px-6 py-4 border-b border-[#E5DEC9] dark:border-[#242C29] flex items-center justify-between gap-4">
           <div className="text-xs text-[#57534E] dark:text-[#A8A29E]">
             <span>{lang === "en" ? currentRole?.titleEn : currentRole?.titleAr}</span>

@@ -219,6 +219,11 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         });
     }
 
+    private Sensor gyroSensor = null;
+    private Sensor gravitySensor = null;
+    private Sensor gameRotationSensor = null;
+    private Sensor linAccelSensor = null;
+
     private boolean registerCompassSensors() {
         Context ctx = getContext();
         if (ctx == null) return false;
@@ -231,28 +236,50 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         if (rotationSensor == null) {
             rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR);
         }
+        gameRotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
         accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
         magnetSensor = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
+        gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        linAccelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
 
         if (compassRegistered) {
             sensorManager.unregisterListener(this);
             compassRegistered = false;
         }
 
+        boolean registered = false;
         if (rotationSensor != null) {
-            compassRegistered = sensorManager.registerListener(this, rotationSensor, SensorManager.SENSOR_DELAY_UI);
-            if (magnetSensor != null) {
-                sensorManager.registerListener(this, magnetSensor, SensorManager.SENSOR_DELAY_UI);
-            }
-            return compassRegistered;
+            sensorManager.registerListener(this, rotationSensor, SensorManager.SENSOR_DELAY_UI);
+            registered = true;
         }
-        if (accelSensor != null && magnetSensor != null) {
-            boolean okA = sensorManager.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_UI);
-            boolean okM = sensorManager.registerListener(this, magnetSensor, SensorManager.SENSOR_DELAY_UI);
-            compassRegistered = okA && okM;
-            return compassRegistered;
+        if (gameRotationSensor != null) {
+            sensorManager.registerListener(this, gameRotationSensor, SensorManager.SENSOR_DELAY_UI);
+            registered = true;
         }
-        return false;
+        if (accelSensor != null) {
+            sensorManager.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_UI);
+            registered = true;
+        }
+        if (gravitySensor != null) {
+            sensorManager.registerListener(this, gravitySensor, SensorManager.SENSOR_DELAY_UI);
+            registered = true;
+        }
+        if (magnetSensor != null) {
+            sensorManager.registerListener(this, magnetSensor, SensorManager.SENSOR_DELAY_UI);
+            registered = true;
+        }
+        if (gyroSensor != null) {
+            sensorManager.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_FASTEST);
+            registered = true;
+        }
+        if (linAccelSensor != null) {
+            sensorManager.registerListener(this, linAccelSensor, SensorManager.SENSOR_DELAY_FASTEST);
+            registered = true;
+        }
+
+        compassRegistered = registered;
+        return compassRegistered;
     }
 
     private void unregisterCompassSensors() {
@@ -505,11 +532,19 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
 
     private void emitRemappedAzimuth(float[] rotMat) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (now - lastCompassEmitMs < 60L) return;
+        if (now - lastCompassEmitMs < 40L) return;
         lastCompassEmitMs = now;
 
         int remapX = SensorManager.AXIS_X;
         int remapY = SensorManager.AXIS_Y;
+
+        // Automatic posture detection for tilt compensation:
+        // If gravity Z is smaller than gravity Y in magnitude, the device is held upright/vertical in hand.
+        if (gravityValues != null && Math.abs(gravityValues[2]) < Math.abs(gravityValues[1])) {
+            remapX = SensorManager.AXIS_X;
+            remapY = SensorManager.AXIS_Z;
+        }
+
         switch (getScreenDisplayRotation()) {
             case Surface.ROTATION_90:
                 remapX = SensorManager.AXIS_Y;
@@ -541,6 +576,15 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         notifyListeners("compassReading", payload);
     }
 
+    private void tryComputeAndEmitAzimuth() {
+        if (gravityValues == null || geomagneticValues == null) return;
+        float[] r = new float[9];
+        float[] iMat = new float[9];
+        if (SensorManager.getRotationMatrix(r, iMat, gravityValues, geomagneticValues)) {
+            emitRemappedAzimuth(r);
+        }
+    }
+
     @Override
     public void onSensorChanged(SensorEvent event) {
         if (!compassRequested || event == null || event.sensor == null) return;
@@ -548,23 +592,15 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         if (type == Sensor.TYPE_MAGNETIC_FIELD) {
             currentAccuracy = event.accuracy;
             geomagneticValues = event.values.clone();
-            if (rotationSensor == null && gravityValues != null) {
-                float[] r = new float[9];
-                float[] iMat = new float[9];
-                if (SensorManager.getRotationMatrix(r, iMat, gravityValues, geomagneticValues)) {
-                    emitRemappedAzimuth(r);
-                }
-            }
-        } else if (type == Sensor.TYPE_ACCELEROMETER) {
+            tryComputeAndEmitAzimuth();
+        } else if (type == Sensor.TYPE_ACCELEROMETER || type == Sensor.TYPE_GRAVITY) {
             gravityValues = event.values.clone();
-            if (rotationSensor == null && geomagneticValues != null) {
-                float[] r = new float[9];
-                float[] iMat = new float[9];
-                if (SensorManager.getRotationMatrix(r, iMat, gravityValues, geomagneticValues)) {
-                    emitRemappedAzimuth(r);
-                }
-            }
-        } else if (type == Sensor.TYPE_ROTATION_VECTOR || type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR) {
+            tryComputeAndEmitAzimuth();
+        } else if (
+            type == Sensor.TYPE_ROTATION_VECTOR ||
+            type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
+            type == Sensor.TYPE_GAME_ROTATION_VECTOR
+        ) {
             if (magnetSensor == null) {
                 currentAccuracy = event.accuracy;
             }
@@ -577,10 +613,13 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
     @Override
     public void onAccuracyChanged(Sensor sensor, int accuracy) {
         if (sensor == null) return;
-        if (sensor.getType() == Sensor.TYPE_MAGNETIC_FIELD
-                || (magnetSensor == null
-                && (sensor.getType() == Sensor.TYPE_ROTATION_VECTOR
-                || sensor.getType() == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR))) {
+        int type = sensor.getType();
+        if (
+            type == Sensor.TYPE_MAGNETIC_FIELD ||
+            type == Sensor.TYPE_ROTATION_VECTOR ||
+            type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
+            type == Sensor.TYPE_GAME_ROTATION_VECTOR
+        ) {
             currentAccuracy = accuracy;
         }
     }
