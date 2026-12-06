@@ -63,6 +63,55 @@ export async function postScholarInterpret<T>(
   }
 }
 
+export function resolveTtsEndpoint(): string | null {
+  const isPlaceholder = SCHOLAR_RENDER_URL.includes("YOUR-BACKEND-URL.onrender.com");
+  if (isPlaceholder) {
+    return Capacitor.isNativePlatform() ? null : "/api/gemini/tts";
+  }
+  try {
+    return new URL("/api/gemini/tts", SCHOLAR_RENDER_URL).toString();
+  } catch {
+    return Capacitor.isNativePlatform() ? null : "/api/gemini/tts";
+  }
+}
+
+export async function postTtsAudio<T>(
+  payload: Record<string, unknown>,
+  timeoutMs = 65000
+): Promise<T> {
+  const targetUrl = resolveTtsEndpoint();
+  if (!targetUrl) {
+    throw new Error("TTS_BACKEND_UNCONFIGURED");
+  }
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(targetUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.includes("application/json")) {
+      throw new Error("تعذر الوصول إلى خدمة الصوت البشري حالياً.");
+    }
+
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error || "تعذر توليد الصوت البشري حالياً.");
+    }
+    return data;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function postGeminiEndpoint<T>(
   endpoint: string,
   payload: Record<string, unknown>

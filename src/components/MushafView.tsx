@@ -47,7 +47,11 @@ import type {
 } from "../types/islamic";
 import { postGeminiEndpoint } from "../utils/aiClient";
 import { normalizeArabicForSearch } from "../utils/arabicSearch";
-import { requestAndPlayGeminiTts, stopActiveTts } from "../utils/audioEngine";
+import {
+  primeTtsAudioPlayback,
+  requestAndPlayGeminiTts,
+  stopActiveTts,
+} from "../utils/audioEngine";
 import { useLanguage } from "../utils/i18n";
 import {
   clearOfflineEnglishQuran,
@@ -1129,9 +1133,34 @@ export const MushafView: React.FC<MushafViewProps> = ({
       setTtsActiveAyahNum(null);
       return;
     }
+    primeTtsAudioPlayback();
     setTtsError(null);
     setTtsActiveAyahNum(globalNumber);
-    const chosenTafsir = tafsirEdition === "waseet" ? tafsirWaseet || tafsir : tafsir;
+
+    let resolvedWaseet = (tafsirWaseet || "").trim();
+    if (
+      tafsirEdition === "waseet" &&
+      !resolvedWaseet &&
+      (typeof navigator === "undefined" || navigator.onLine !== false)
+    ) {
+      try {
+        if (viewMode === "mushaf" && pageData) {
+          const map = await fetchWaseetTafsirPageOnline(pageData.pageNumber);
+          if (map && map[globalNumber]) {
+            resolvedWaseet = map[globalNumber].trim();
+          }
+        } else if (surahData) {
+          const map = await fetchWaseetTafsirSurahOnline(surahData.number);
+          if (map && map[globalNumber]) {
+            resolvedWaseet = map[globalNumber].trim();
+          }
+        }
+      } catch {
+        // fallback cleanly
+      }
+    }
+
+    const chosenTafsir = tafsirEdition === "waseet" ? resolvedWaseet || tafsir : tafsir;
     const tafsirLabelAr =
       tafsirEdition === "waseet" ? "التفسير الوسيط لطنطاوي" : "التفسير الميسر";
     const tafsirLabelEn =
@@ -1148,7 +1177,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
         }`;
         await requestAndPlayGeminiTts(fallbackEnglish, {
           voiceName: "Fenrir",
-          style: "Deep, calm, clear, authoritative mature male English narration of Quranic meaning and commentary",
+          style:
+            "Warm, natural, dignified human male Quranic scholar speaking clear English with calm pacing and natural pauses",
           translateToEnglish: true,
           englishMeta: {
             surahEnglishName: englishSurah,
@@ -1164,7 +1194,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
         const content = `الآية ${ayahNumInSurah} من ${surahName}: ${text}. ${tafsirLabelAr}: ${chosenTafsir}`;
         await requestAndPlayGeminiTts(content, {
           voiceName: "Fenrir",
-          style: "Deep, calm, clear, authoritative mature male Classical Arabic Quranic scholarly explanation",
+          style:
+            "Warm, natural, dignified human male Arab Quranic scholar speaking clear Arabic with calm cadence, natural breathing pauses, and serene clarity",
           onEnded: () => setTtsActiveAyahNum(null),
         });
       }

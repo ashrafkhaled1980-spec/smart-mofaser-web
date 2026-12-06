@@ -29,8 +29,39 @@ function resolveApiKey(): string {
   return apiKey;
 }
 
-function getAiClient(apiVersion = "v1beta"): GoogleGenAI {
+let cachedDefaultAiClient: GoogleGenAI | null = null;
+let cachedTtsAiClient: GoogleGenAI | null = null;
+
+function getAiClient(apiVersion?: string): GoogleGenAI {
   const apiKey = resolveApiKey();
+  if (apiVersion === "v1beta") {
+    if (!cachedTtsAiClient) {
+      cachedTtsAiClient = new GoogleGenAI({
+        apiKey,
+        apiVersion: "v1beta",
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+    }
+    return cachedTtsAiClient;
+  }
+  if (!apiVersion) {
+    if (!cachedDefaultAiClient) {
+      cachedDefaultAiClient = new GoogleGenAI({
+        apiKey,
+        apiVersion: "v1beta",
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+    }
+    return cachedDefaultAiClient;
+  }
   return new GoogleGenAI({
     apiKey,
     apiVersion,
@@ -205,6 +236,27 @@ const waseetSurahCache = new Map<number, Record<number, string>>();
 const waseetPageCache = new Map<number, Record<number, string>>();
 const englishTafsirCache = new Map<string, string>();
 const ttsAudioCache = new Map<string, { audioBase64: string; mimeType: string; model: string }>();
+let ttsQueueTail: Promise<void> = Promise.resolve();
+let lastUpstreamTtsAt = 0;
+
+function runSerializedTtsTask<T>(task: () => Promise<T>): Promise<T> {
+  const run = ttsQueueTail.then(async () => {
+    const gapMs = Date.now() - lastUpstreamTtsAt;
+    if (gapMs < 700) {
+      await new Promise((r) => setTimeout(r, 700 - gapMs));
+    }
+    try {
+      return await task();
+    } finally {
+      lastUpstreamTtsAt = Date.now();
+    }
+  });
+  ttsQueueTail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
 let fullQuranBundleCache: FullQuranBundle | null = null;
 let fullQuranBundlePromise: Promise<FullQuranBundle> | null = null;
 let englishQuranBundleCache: EnglishQuranBundle | null = null;
@@ -419,9 +471,21 @@ async function startServer() {
         return;
       }
 
-      let cleanText = (text || "").trim().slice(0, 2200);
+      const sanitizeNarration = (raw: string) =>
+        raw
+          .replace(/\uFEFF/g, "")
+          .replace(/\u0671/g, "\u0627")
+          .replace(/[\u06D6-\u06ED\u0640]/g, "")
+          .replace(/\.(\s*\.)+/g, ".")
+          .replace(/[\r\n]+/g, ". ")
+          .replace(/[*_`~#>|[\]{}]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 2200);
+
+      let cleanText = sanitizeNarration(text || "");
       const cleanStyle = typeof style === "string" ? style.trim().slice(0, 300) : "";
-      const selectedVoice = voiceName && ALLOWED_VOICES.has(voiceName) ? voiceName : "Kore";
+      const selectedVoice = voiceName && ALLOWED_VOICES.has(voiceName) ? voiceName : "Fenrir";
 
       if (translateToEnglish && englishMeta) {
         const surahEn = (englishMeta.surahEnglishName || "Quran").trim();
@@ -504,7 +568,7 @@ async function startServer() {
       }
 
       const ttsCacheKey =
-        cleanText.length <= 240 ? `${selectedVoice}|${cleanStyle}|${cleanText}` : "";
+        cleanText.length <= 1800 ? `${selectedVoice}|${cleanStyle}|${cleanText}` : "";
       if (ttsCacheKey) {
         const cachedAudio = ttsAudioCache.get(ttsCacheKey);
         if (cachedAudio) {
@@ -515,54 +579,65 @@ async function startServer() {
 
       const ttsAi = getAiClient("v1beta");
 
-      let response: Awaited<ReturnType<typeof ttsAi.models.generateContent>> | null = null;
+      const ttsAttempts = [
+        { model: "gemini-3.8-flash-lite-tts", delayMs: 0 },
+        { model: "gemini-3.8-flash-tts", delayMs: 1200 },
+      ];
       let lastTtsErr: unknown = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        if (attempt > 0) await new Promise((r) => setTimeout(r, 1100));
-        try {
-          response = await ttsAi.models.generateContent({
-            model: "gemini-3.8-flash-lite-tts",
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: cleanText,
-                    ...(cleanStyle ? { speechMetadata: { style: cleanStyle } } : {}),
-                  },
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: {
-                    voiceName: selectedVoice,
+
+      const ttsResult = await runSerializedTtsTask(async () => {
+        for (let attempt = 0; attempt < ttsAttempts.length; attempt++) {
+          const { model: candidateModel, delayMs } = ttsAttempts[attempt];
+          if (delayMs > 0) {
+            await new Promise((r) => setTimeout(r, delayMs));
+          }
+          try {
+            const resp = await ttsAi.models.generateContent({
+              model: candidateModel,
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: cleanText,
+                      ...(cleanStyle ? { speechMetadata: { style: cleanStyle } } : {}),
+                    },
+                  ],
+                },
+              ],
+              config: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: selectedVoice,
+                    },
                   },
                 },
               },
-            },
-          });
-          break;
-        } catch (err) {
-          lastTtsErr = err;
-          const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-          const retryable =
-            msg.includes("503") ||
-            msg.includes("unavailable") ||
-            msg.includes("high demand") ||
-            msg.includes("429") ||
-            msg.includes("resource_exhausted");
-          if (!retryable) {
-            throw err;
+            });
+            return { response: resp, usedTtsModel: candidateModel };
+          } catch (err) {
+            lastTtsErr = err;
+            const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+            const retryable =
+              msg.includes("503") ||
+              msg.includes("unavailable") ||
+              msg.includes("high demand") ||
+              msg.includes("429") ||
+              msg.includes("resource_exhausted");
+            if (!retryable) {
+              throw err;
+            }
           }
         }
-      }
+        return null;
+      });
 
-      if (!response) {
+      if (!ttsResult) {
         throw lastTtsErr;
       }
+      const { response, usedTtsModel } = ttsResult;
 
       let base64Audio: string | undefined;
       let mimeType = "audio/wav";
@@ -584,10 +659,10 @@ async function startServer() {
       const payload = {
         audioBase64: base64Audio,
         mimeType,
-        model: "gemini-3.8-flash-lite-tts",
+        model: usedTtsModel,
       };
       if (ttsCacheKey) {
-        if (ttsAudioCache.size >= 80) {
+        if (ttsAudioCache.size >= 120) {
           const oldestKey = ttsAudioCache.keys().next().value;
           if (oldestKey) ttsAudioCache.delete(oldestKey);
         }

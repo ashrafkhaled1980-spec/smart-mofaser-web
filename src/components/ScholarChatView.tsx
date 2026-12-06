@@ -306,8 +306,9 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
     setPlayingMsgId(msg.id);
     try {
       await requestAndPlayGeminiTts(msg.text, {
-        voiceName: "Kore",
-        style: "Scholarly, calm, clear explanation",
+        voiceName: "Fenrir",
+        style:
+          "Warm, natural, dignified human male Arab Quranic scholar speaking clear Arabic with calm cadence, natural breathing pauses, and serene clarity",
         onEnded: () => setPlayingMsgId(null),
       });
     } catch (err) {

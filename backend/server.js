@@ -23,13 +23,68 @@ const ALLOWED_CHAT_MODELS = new Set([
   "gemini-3.1-flash-lite",
 ]);
 
-function getAiClient() {
+const ALLOWED_VOICES = new Set(["Kore", "Charon", "Puck", "Fenrir", "Zephyr"]);
+const ttsAudioCache = new Map();
+const englishTafsirCache = new Map();
+let cachedDefaultAiClient = null;
+let cachedTtsAiClient = null;
+let ttsQueueTail = Promise.resolve();
+let lastUpstreamTtsAt = 0;
+
+function runSerializedTtsTask(task) {
+  const run = ttsQueueTail.then(async () => {
+    const gapMs = Date.now() - lastUpstreamTtsAt;
+    if (gapMs < 700) {
+      await new Promise((r) => setTimeout(r, 700 - gapMs));
+    }
+    try {
+      return await task();
+    } finally {
+      lastUpstreamTtsAt = Date.now();
+    }
+  });
+  ttsQueueTail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+function getAiClient(apiVersion) {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
     throw new Error("MISSING_API_KEY");
   }
+  if (apiVersion === "v1beta") {
+    if (!cachedTtsAiClient) {
+      cachedTtsAiClient = new GoogleGenAI({
+        apiKey,
+        apiVersion: "v1beta",
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+    }
+    return cachedTtsAiClient;
+  }
+  if (!apiVersion) {
+    if (!cachedDefaultAiClient) {
+      cachedDefaultAiClient = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+    }
+    return cachedDefaultAiClient;
+  }
   return new GoogleGenAI({
     apiKey,
+    apiVersion,
     httpOptions: {
       headers: {
         "User-Agent": "aistudio-build",
@@ -236,8 +291,218 @@ async function handleInterpret(req, res) {
   }
 }
 
+function cleanTtsNarrationText(raw) {
+  return String(raw || "")
+    .replace(/\uFEFF/g, "")
+    .replace(/\u0671/g, "\u0627")
+    .replace(/[\u06D6-\u06ED\u0640]/g, "")
+    .replace(/\.(\s*\.)+/g, ".")
+    .replace(/[\r\n]+/g, ". ")
+    .replace(/[*_`~#>|[\]{}]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 2200);
+}
+
+async function handleTts(req, res) {
+  try {
+    const {
+      text,
+      voiceName,
+      style,
+      translateToEnglish,
+      englishMeta,
+    } = req.body ?? {};
+
+    if ((!text || !String(text).trim()) && !englishMeta?.arabicTafsir && !englishMeta?.ayahTranslationEn) {
+      res.status(400).json({ error: "الرجاء توفير نص للقراءة الصوتية." });
+      return;
+    }
+
+    let cleanText = cleanTtsNarrationText(text || "");
+    const cleanStyle = typeof style === "string" ? style.trim().slice(0, 300) : "";
+    const selectedVoice = typeof voiceName === "string" && ALLOWED_VOICES.has(voiceName) ? voiceName : "Fenrir";
+
+    if (translateToEnglish && englishMeta && typeof englishMeta === "object") {
+      const surahEn = String(englishMeta.surahEnglishName || "Quran").trim().slice(0, 120);
+      const ayahNum = Number(englishMeta.ayahNumberInSurah) || 1;
+      const tafsirLabel = String(englishMeta.tafsirLabelEn || "Tafsir Commentary").trim().slice(0, 120);
+      const verseEn = String(englishMeta.ayahTranslationEn || "").trim().slice(0, 800);
+      const rawTafsir = String(englishMeta.arabicTafsir || "").trim().slice(0, 1800);
+      const rawVerseAr = String(englishMeta.arabicVerseText || "").trim().slice(0, 600);
+      const cacheKey = `${surahEn}:${ayahNum}:${tafsirLabel}:${rawTafsir.slice(0, 90)}`;
+
+      const cachedEn = englishTafsirCache.get(cacheKey);
+      if (cachedEn) {
+        cleanText = cachedEn;
+      } else {
+        let translatedCommentary = "";
+        const translatedVerse = verseEn;
+
+        if (rawTafsir || (!translatedVerse && rawVerseAr)) {
+          const translationAi = getAiClient("v1beta");
+          const promptParts = [
+            "Translate the following Arabic Quranic explanation into clear, natural, reverent English suitable for spoken audio narration.",
+            "Output ONLY plain English prose (no markdown, no bullet points, no Arabic script, no introductory remarks).",
+          ];
+          if (!translatedVerse && rawVerseAr) {
+            promptParts.push(
+              "First provide a concise 1-sentence English meaning of the verse, then translate the commentary.",
+              `Arabic Verse (Surah ${surahEn}, Ayah ${ayahNum}): ${rawVerseAr}`
+            );
+          }
+          if (rawTafsir) {
+            promptParts.push(`Arabic Tafsir (${tafsirLabel}): ${rawTafsir}`);
+          }
+
+          for (const tm of ["gemini-3.1-flash-lite", "gemini-4-hydrogen"]) {
+            try {
+              const trResp = await translationAi.models.generateContent({
+                model: tm,
+                contents: [{ role: "user", parts: [{ text: promptParts.join("\n\n") }] }],
+              });
+              const candidateText = extractReplyText(trResp)
+                .replace(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+/g, "")
+                .replace(/\s+/g, " ")
+                .trim();
+              if (candidateText && /[a-zA-Z]{4,}/.test(candidateText)) {
+                translatedCommentary = candidateText;
+                break;
+              }
+            } catch {
+              // try fallback model
+            }
+          }
+        }
+
+        const segments = [`Surah ${surahEn}, Ayah ${ayahNum}.`];
+        if (translatedVerse) segments.push(`Meaning: ${translatedVerse}`);
+        if (translatedCommentary) segments.push(`${tafsirLabel}: ${translatedCommentary}`);
+        cleanText = segments
+          .join(" ")
+          .replace(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+/g, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 2200);
+
+        if (translatedCommentary) {
+          if (englishTafsirCache.size >= 100) {
+            const firstKey = englishTafsirCache.keys().next().value;
+            if (firstKey) englishTafsirCache.delete(firstKey);
+          }
+          englishTafsirCache.set(cacheKey, cleanText);
+        }
+      }
+    }
+
+    if (!cleanText) {
+      res.status(400).json({ error: "النص فارغ بعد التنظيف." });
+      return;
+    }
+
+    const ttsCacheKey = cleanText.length <= 1800 ? `${selectedVoice}|${cleanStyle}|${cleanText}` : "";
+    if (ttsCacheKey) {
+      const cachedAudio = ttsAudioCache.get(ttsCacheKey);
+      if (cachedAudio) {
+        res.json(cachedAudio);
+        return;
+      }
+    }
+
+    const ttsAi = getAiClient("v1beta");
+    const ttsAttempts = [
+      { model: "gemini-3.8-flash-lite-tts", delayMs: 0 },
+      { model: "gemini-3.8-flash-tts", delayMs: 1200 },
+    ];
+    let response = null;
+    let lastTtsErr = null;
+
+    await runSerializedTtsTask(async () => {
+      for (let attempt = 0; attempt < ttsAttempts.length; attempt++) {
+        const { model: candidateModel, delayMs } = ttsAttempts[attempt];
+        if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+        try {
+          response = await ttsAi.models.generateContent({
+            model: candidateModel,
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  {
+                    text: cleanText,
+                    ...(cleanStyle ? { speechMetadata: { style: cleanStyle } } : {}),
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: selectedVoice,
+                  },
+                },
+              },
+            },
+          });
+          break;
+        } catch (err) {
+          lastTtsErr = err;
+          if (!isTransientRetryable(err)) {
+            const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+            if (!msg.includes("429") && !msg.includes("resource_exhausted")) {
+              throw err;
+            }
+          }
+        }
+      }
+    });
+
+    if (!response) {
+      throw lastTtsErr;
+    }
+
+    let base64Audio;
+    let mimeType = "audio/wav";
+    for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+      if (part?.inlineData?.data) {
+        base64Audio = part.inlineData.data;
+        if (part.inlineData.mimeType) {
+          mimeType = part.inlineData.mimeType;
+        }
+        break;
+      }
+    }
+
+    if (!base64Audio) {
+      res.status(502).json({ error: "لم يُرجع نموذج الصوت أي بيانات صوتية." });
+      return;
+    }
+
+    const payload = {
+      audioBase64: base64Audio,
+      mimeType,
+    };
+
+    if (ttsCacheKey) {
+      if (ttsAudioCache.size >= 120) {
+        const oldestKey = ttsAudioCache.keys().next().value;
+        if (oldestKey) ttsAudioCache.delete(oldestKey);
+      }
+      ttsAudioCache.set(ttsCacheKey, payload);
+    }
+
+    res.json(payload);
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+  }
+}
+
 app.post("/api/interpret", handleInterpret);
 app.post("/api/gemini/chat", handleInterpret);
+app.post("/api/gemini/tts", handleTts);
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Al-Mufassir Scholar backend listening on port ${PORT}`);
