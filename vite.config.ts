@@ -7,11 +7,15 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
+    base: '/smart-mofaser-web/',
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: 'script',
+        base: '/smart-mofaser-web/',
+        scope: '/smart-mofaser-web/',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
@@ -34,9 +38,9 @@ export default defineConfig(() => {
           enabled: false,
         },
         manifest: {
-          id: '/',
-          start_url: '/',
-          scope: '/',
+          id: '/smart-mofaser-web/',
+          start_url: '/smart-mofaser-web/',
+          scope: '/smart-mofaser-web/',
           name: 'مؤذن ومصحف المفسر الذكي',
           short_name: 'المفسر الذكي',
           description:
@@ -72,7 +76,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          navigateFallback: '/index.html',
+          navigateFallback: '/smart-mofaser-web/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
