@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { InstallPWA } from "./components/InstallPWA";
 import { MosqueFinderModal } from "./components/MosqueFinderModal";
 import { MuadhinView } from "./components/MuadhinView";
 import { MushafView } from "./components/MushafView";
@@ -1256,78 +1257,81 @@ function AppContent() {
         }
       >
         {activeSection === "muadhin" && (
-          <MuadhinView
-            now={now}
-            selectedCity={selectedCity}
-            customCoords={customCoords}
-            onSelectCity={handleSelectCity}
-            onSelectSearchPlace={handleSelectSearchPlace}
-            onRequestGeolocation={handleRequestGeolocation}
-            geoLoading={geoLoading}
-            geoError={geoError}
-            gpsBlockedOnManualDetect={gpsBlockedOnManualDetect}
-            onClearGpsBlocked={() => setGpsBlockedOnManualDetect(false)}
-            methodId={methodId}
-            onChangeMethod={(m) => {
-              localStorage.setItem("noor_method_manual", "1");
-              setMethodId(m);
-            }}
-            madhabId={madhabId}
-            onChangeMadhab={setMadhabId}
-            schedule={schedule}
-            prayerAlerts={prayerAlerts}
-            onTogglePrayerAlert={handleTogglePrayerAlert}
-            prayerReminderAlerts={prayerReminderAlerts}
-            onTogglePrayerReminderAlert={handleTogglePrayerReminderAlert}
-            reminderOffsetMin={reminderOffsetMin}
-            onChangeReminderOffsetMin={setReminderOffsetMin}
-            muezzinId={muezzinId}
-            onChangeMuezzinId={setMuezzinId}
-            adhanMode={adhanMode}
-            onChangeAdhanMode={setAdhanMode}
-            salawatEnabled={salawatEnabled}
-            onToggleSalawatEnabled={() => {
-              setSalawatEnabled((prev) => {
-                const next = !prev;
-                if (next) {
-                  const ts = Date.now();
-                  salawatLastTriggerRef.current = ts;
-                  try {
-                    localStorage.setItem("noor_salawat_last_ts", String(ts));
-                  } catch {
-                    // ignore
+          <>
+            <InstallPWA />
+            <MuadhinView
+              now={now}
+              selectedCity={selectedCity}
+              customCoords={customCoords}
+              onSelectCity={handleSelectCity}
+              onSelectSearchPlace={handleSelectSearchPlace}
+              onRequestGeolocation={handleRequestGeolocation}
+              geoLoading={geoLoading}
+              geoError={geoError}
+              gpsBlockedOnManualDetect={gpsBlockedOnManualDetect}
+              onClearGpsBlocked={() => setGpsBlockedOnManualDetect(false)}
+              methodId={methodId}
+              onChangeMethod={(m) => {
+                localStorage.setItem("noor_method_manual", "1");
+                setMethodId(m);
+              }}
+              madhabId={madhabId}
+              onChangeMadhab={setMadhabId}
+              schedule={schedule}
+              prayerAlerts={prayerAlerts}
+              onTogglePrayerAlert={handleTogglePrayerAlert}
+              prayerReminderAlerts={prayerReminderAlerts}
+              onTogglePrayerReminderAlert={handleTogglePrayerReminderAlert}
+              reminderOffsetMin={reminderOffsetMin}
+              onChangeReminderOffsetMin={setReminderOffsetMin}
+              muezzinId={muezzinId}
+              onChangeMuezzinId={setMuezzinId}
+              adhanMode={adhanMode}
+              onChangeAdhanMode={setAdhanMode}
+              salawatEnabled={salawatEnabled}
+              onToggleSalawatEnabled={() => {
+                setSalawatEnabled((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    const ts = Date.now();
+                    salawatLastTriggerRef.current = ts;
+                    try {
+                      localStorage.setItem("noor_salawat_last_ts", String(ts));
+                    } catch {
+                      // ignore
+                    }
                   }
+                  return next;
+                });
+              }}
+              salawatIntervalHours={salawatIntervalHours}
+              onChangeSalawatIntervalHours={(hours) => {
+                setSalawatIntervalHours(hours);
+                const ts = Date.now();
+                salawatLastTriggerRef.current = ts;
+                try {
+                  localStorage.setItem("noor_salawat_last_ts", String(ts));
+                } catch {
+                  // ignore
                 }
-                return next;
-              });
-            }}
-            salawatIntervalHours={salawatIntervalHours}
-            onChangeSalawatIntervalHours={(hours) => {
-              setSalawatIntervalHours(hours);
-              const ts = Date.now();
-              salawatLastTriggerRef.current = ts;
-              try {
-                localStorage.setItem("noor_salawat_last_ts", String(ts));
-              } catch {
-                // ignore
-              }
-            }}
-            isDark={isDark}
-            onToggleTheme={() => setIsDark((d) => !d)}
-            lastRead={lastRead}
-            mushafPage={mushafPage}
-            completedJuz={completedJuz}
-            onToggleJuz={handleToggleJuz}
-            bookmarks={bookmarks}
-            onOpenSurah={handleOpenSurah}
-            onNavigate={navigateToSection}
-            onOpenMosqueFinder={openMosqueFinder}
-            onRefreshNativeNotifications={() => syncNativeSchedule(true)}
-            autoSilentPrayer={autoSilentPrayer}
-            silentPolicyGranted={silentPolicyGranted}
-            onToggleAutoSilentPrayer={() => void handleToggleAutoSilentPrayer()}
-            onRequestSilentPolicyAccess={() => void openSilentPolicySettings()}
-          />
+              }}
+              isDark={isDark}
+              onToggleTheme={() => setIsDark((d) => !d)}
+              lastRead={lastRead}
+              mushafPage={mushafPage}
+              completedJuz={completedJuz}
+              onToggleJuz={handleToggleJuz}
+              bookmarks={bookmarks}
+              onOpenSurah={handleOpenSurah}
+              onNavigate={navigateToSection}
+              onOpenMosqueFinder={openMosqueFinder}
+              onRefreshNativeNotifications={() => syncNativeSchedule(true)}
+              autoSilentPrayer={autoSilentPrayer}
+              silentPolicyGranted={silentPolicyGranted}
+              onToggleAutoSilentPrayer={() => void handleToggleAutoSilentPrayer()}
+              onRequestSilentPolicyAccess={() => void openSilentPolicySettings()}
+            />
+          </>
         )}
 
         {activeSection === "mushaf" && (
