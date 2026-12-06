@@ -346,3 +346,24 @@ export async function playNativeAdhan(options: {
     return false;
   }
 }
+
+export async function hasNativeMicrophonePermission(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return true;
+  try {
+    const res = await PrayerWidget.hasMicrophonePermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+
+export async function requestNativeMicrophonePermission(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return true;
+  try {
+    const res = await PrayerWidget.requestMicrophonePermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+

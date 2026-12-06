@@ -51,8 +51,10 @@ import {
 } from "./utils/prayerNotifications";
 import {
   checkSilentPolicyAccess,
+  hasNativeMicrophonePermission,
   openSilentPolicySettings,
   refreshNativeHomeWidgets,
+  requestNativeMicrophonePermission,
   subscribeWidgetNavigation,
   syncNativeHomeWidgets,
   syncNativePrayerSilentWindows,
@@ -988,9 +990,9 @@ function AppContent() {
     : `${selectedCity.nameAr}، ${selectedCity.countryAr}`;
 
   const syncNativeSchedule = useCallback(
-    (requestPermissionIfNeeded = false) => {
+    async (requestPermissionIfNeeded = false) => {
       if (!isNativeMobileApp()) return;
-      void scheduleNativePrayerNotifications({
+      await scheduleNativePrayerNotifications({
         latitude: activeCoords.latitude,
         longitude: activeCoords.longitude,
         locationLabel,
@@ -1024,12 +1026,27 @@ function AppContent() {
   );
 
   // In Capacitor native Android, keep background AlarmManager/LocalNotifications synced for upcoming days
+  // and prompt for microphone permission once at startup after notifications so Smart Mufassir voice input works immediately.
+  const micStartupRequestedRef = useRef(false);
   useEffect(() => {
     if (!isNativeMobileApp()) return;
+    let cancelled = false;
     const timer = window.setTimeout(() => {
-      syncNativeSchedule(true);
+      void syncNativeSchedule(true).finally(async () => {
+        if (cancelled || micStartupRequestedRef.current) return;
+        micStartupRequestedRef.current = true;
+        if (localStorage.getItem("noor_mic_startup_prompted") === "1") return;
+        localStorage.setItem("noor_mic_startup_prompted", "1");
+        const granted = await hasNativeMicrophonePermission();
+        if (!granted && !cancelled) {
+          await requestNativeMicrophonePermission();
+        }
+      });
     }, 400);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [syncNativeSchedule]);
 
   // Keep Android home screen widgets synced with prayer times, city, Hijri date, and last read page

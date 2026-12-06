@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import { Loader2, Mic, Send, Square, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import type { ChatMessage, ChatModelId, ScholarRoleId } from "../types/islamic";
 import { postGeminiEndpoint, postScholarInterpret } from "../utils/aiClient";
@@ -10,6 +11,10 @@ import {
   type SpeechRecognitionController,
 } from "../utils/speechRecognition";
 import { startAudioRecording, type ActiveAudioRecorder } from "../utils/voiceRecorder";
+import {
+  hasNativeMicrophonePermission,
+  requestNativeMicrophonePermission,
+} from "../utils/widgetBridge";
 
 interface ScholarChatViewProps {
   contextVerse: string | null;
@@ -239,6 +244,22 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
 
     setErrorMsg(null);
 
+    if (Capacitor.isNativePlatform()) {
+      const granted = await hasNativeMicrophonePermission();
+      if (!granted) {
+        const accepted = await requestNativeMicrophonePermission();
+        if (!accepted) {
+          setErrorMsg(
+            t(
+              "يرجى السماح بصلاحية الميكروفون من إعدادات التطبيق للتحدث بالصوت.",
+              "Please grant microphone permission in app settings to use voice input."
+            )
+          );
+          return;
+        }
+      }
+    }
+
     // 3. Prefer browser-native SpeechRecognition for instant Arabic dictation when available
     if (isSpeechRecognitionSupported()) {
       try {
@@ -371,7 +392,7 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
       </aside>
 
       {/* Main Scrollable Chat Thread */}
-      <section className="lg:col-span-8 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] flex flex-col h-[calc(100vh-130px)] sm:h-[74vh] min-h-[460px] overflow-hidden">
+      <section className="lg:col-span-8 w-full min-w-0 rounded-2xl border border-[#E5DEC9] dark:border-[#242C29] bg-white dark:bg-[#151A18] flex flex-col h-[calc(100vh-130px)] sm:h-[74vh] min-h-[460px] overflow-hidden">
         <div className="px-6 py-4 border-b border-[#E5DEC9] dark:border-[#242C29] flex items-center justify-between gap-4">
           <div className="text-xs text-[#57534E] dark:text-[#A8A29E]">
             <span>{lang === "en" ? currentRole?.titleEn : currentRole?.titleAr}</span>
@@ -530,7 +551,7 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
             e.preventDefault();
             sendMessage();
           }}
-          className="p-4 border-t border-[#E5DEC9] dark:border-[#242C29] bg-[#FBF9F5] dark:bg-[#111614] flex items-center gap-2.5"
+          className="w-full min-w-0 p-2.5 sm:p-4 border-t border-[#E5DEC9] dark:border-[#242C29] bg-[#FBF9F5] dark:bg-[#111614] flex items-center gap-2 sm:gap-2.5"
         >
           <button
             type="button"
@@ -568,12 +589,12 @@ export const ScholarChatView: React.FC<ScholarChatViewProps> = ({
                 ? t("جاري تحويل الصوت إلى نص...", "Transcribing audio...")
                 : t("اكتب سؤالك في التفسير أو التجويد أو الفقه...", "Ask about Tafsir, Tajweed, or Fiqh...")
             }
-            className="flex-1 px-4 py-2.5 text-sm rounded-xl border border-[#D6CEBE] dark:border-[#2D3733] bg-white dark:bg-[#151A18] text-[#1C1917] dark:text-[#F2EFE9] focus:outline-none focus:border-[#14532D] dark:focus:border-[#34D399]"
+            className="flex-1 min-w-0 w-full px-3 sm:px-4 py-2.5 text-sm rounded-xl border border-[#D6CEBE] dark:border-[#2D3733] bg-white dark:bg-[#151A18] text-[#1C1917] dark:text-[#F2EFE9] focus:outline-none focus:border-[#14532D] dark:focus:border-[#34D399]"
           />
           <button
             type="submit"
             disabled={!input.trim() || sending || recording}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-medium rounded-xl bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] disabled:opacity-50 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2.5 text-xs sm:text-sm font-medium rounded-xl bg-[#14532D] text-[#FBF9F5] hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#052E16] disabled:opacity-50 cursor-pointer shrink-0"
           >
             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             {sending ? t("جاري التحميل...", "Loading...") : t("إرسال", "Send")}

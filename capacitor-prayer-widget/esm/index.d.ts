@@ -49,6 +49,8 @@ export interface PrayerWidgetPlugin {
     mode: "full" | "takbir_only";
   }): Promise<{ started: boolean }>;
   stopAdhanNative(): Promise<void>;
+  hasMicrophonePermission(): Promise<{ granted: boolean }>;
+  requestMicrophonePermission(): Promise<{ granted: boolean }>;
   addListener(
     eventName: "widgetAction",
     listenerFunc: (event: { section: string }) => void

@@ -1,8 +1,10 @@
 package com.almufassir.prayerwidget;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -17,13 +19,27 @@ import android.view.Surface;
 import android.view.WindowManager;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import org.json.JSONArray;
 
-@CapacitorPlugin(name = "PrayerWidget")
+@CapacitorPlugin(
+    name = "PrayerWidget",
+    permissions = {
+        @Permission(
+            alias = "microphone",
+            strings = {
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.MODIFY_AUDIO_SETTINGS
+            }
+        )
+    }
+)
 public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
 
     private String pendingLaunchSection = null;
@@ -219,84 +235,111 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         });
     }
 
-    private Sensor gyroSensor = null;
     private Sensor gravitySensor = null;
     private Sensor gameRotationSensor = null;
-    private Sensor linAccelSensor = null;
+    private volatile boolean hasGravitySensorReading = false;
+    private volatile boolean hasTrueNorthVectorReading = false;
+    private volatile boolean isUprightPosture = false;
+
+    private boolean safeRegisterSensor(Sensor sensor, int preferredDelay) {
+        if (sensorManager == null || sensor == null) return false;
+        try {
+            return sensorManager.registerListener(this, sensor, preferredDelay);
+        } catch (SecurityException | RuntimeException err) {
+            try {
+                return sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI);
+            } catch (SecurityException | RuntimeException ignored) {
+                return false;
+            }
+        }
+    }
 
     private boolean registerCompassSensors() {
-        Context ctx = getContext();
-        if (ctx == null) return false;
-        if (sensorManager == null) {
-            sensorManager = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
-        }
-        if (sensorManager == null) return false;
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return false;
+            if (sensorManager == null) {
+                sensorManager = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
+            }
+            if (sensorManager == null) return false;
 
-        rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-        if (rotationSensor == null) {
-            rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR);
-        }
-        gameRotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
-        accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
-        magnetSensor = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
-        gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-        linAccelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
+            rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+            if (rotationSensor == null) {
+                rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR);
+            }
+            accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
+            magnetSensor = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
+            gameRotationSensor =
+                (rotationSensor == null && magnetSensor == null)
+                    ? sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+                    : null;
 
-        if (compassRegistered) {
-            sensorManager.unregisterListener(this);
+            if (compassRegistered) {
+                try {
+                    sensorManager.unregisterListener(this);
+                } catch (Exception ignored) {
+                    // ignore
+                }
+                compassRegistered = false;
+            }
+
+            hasGravitySensorReading = false;
+            hasTrueNorthVectorReading = false;
+            isUprightPosture = false;
+
+            boolean registered = false;
+            if (safeRegisterSensor(rotationSensor, SensorManager.SENSOR_DELAY_GAME)) {
+                registered = true;
+            }
+            if (safeRegisterSensor(gravitySensor, SensorManager.SENSOR_DELAY_GAME)) {
+                registered = true;
+            }
+            if (safeRegisterSensor(accelSensor, SensorManager.SENSOR_DELAY_GAME)) {
+                registered = true;
+            }
+            if (safeRegisterSensor(magnetSensor, SensorManager.SENSOR_DELAY_GAME)) {
+                registered = true;
+            }
+            if (!registered && safeRegisterSensor(gameRotationSensor, SensorManager.SENSOR_DELAY_UI)) {
+                registered = true;
+            }
+
+            compassRegistered = registered;
+            return compassRegistered;
+        } catch (Exception err) {
             compassRegistered = false;
+            return false;
         }
-
-        boolean registered = false;
-        if (rotationSensor != null) {
-            sensorManager.registerListener(this, rotationSensor, SensorManager.SENSOR_DELAY_UI);
-            registered = true;
-        }
-        if (gameRotationSensor != null) {
-            sensorManager.registerListener(this, gameRotationSensor, SensorManager.SENSOR_DELAY_UI);
-            registered = true;
-        }
-        if (accelSensor != null) {
-            sensorManager.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_UI);
-            registered = true;
-        }
-        if (gravitySensor != null) {
-            sensorManager.registerListener(this, gravitySensor, SensorManager.SENSOR_DELAY_UI);
-            registered = true;
-        }
-        if (magnetSensor != null) {
-            sensorManager.registerListener(this, magnetSensor, SensorManager.SENSOR_DELAY_UI);
-            registered = true;
-        }
-        if (gyroSensor != null) {
-            sensorManager.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_FASTEST);
-            registered = true;
-        }
-        if (linAccelSensor != null) {
-            sensorManager.registerListener(this, linAccelSensor, SensorManager.SENSOR_DELAY_FASTEST);
-            registered = true;
-        }
-
-        compassRegistered = registered;
-        return compassRegistered;
     }
 
     private void unregisterCompassSensors() {
-        if (sensorManager != null && compassRegistered) {
-            sensorManager.unregisterListener(this);
-            compassRegistered = false;
+        try {
+            if (sensorManager != null && compassRegistered) {
+                sensorManager.unregisterListener(this);
+            }
+        } catch (Exception ignored) {
+            // ignore sensor cleanup exceptions
         }
+        compassRegistered = false;
+        hasGravitySensorReading = false;
+        hasTrueNorthVectorReading = false;
         gravityValues = null;
         geomagneticValues = null;
     }
 
     @PluginMethod
     public void startCompass(PluginCall call) {
-        compassRequested = true;
-        boolean supported = registerCompassSensors();
-        if (!supported) {
+        boolean supported = false;
+        try {
+            compassRequested = true;
+            supported = registerCompassSensors();
+            if (!supported) {
+                compassRequested = false;
+            }
+        } catch (Exception ignored) {
             compassRequested = false;
+            supported = false;
         }
         JSObject result = new JSObject();
         result.put("supported", supported);
@@ -308,6 +351,45 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         compassRequested = false;
         unregisterCompassSensors();
         call.resolve();
+    }
+
+    private boolean isMicrophoneGranted() {
+        Context ctx = getContext();
+        if (ctx != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            boolean recGranted =
+                ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED;
+            if (recGranted) {
+                return true;
+            }
+        }
+        return getPermissionState("microphone") == PermissionState.GRANTED;
+    }
+
+    @PluginMethod
+    public void hasMicrophonePermission(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("granted", isMicrophoneGranted());
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void requestMicrophonePermission(PluginCall call) {
+        if (isMicrophoneGranted()) {
+            JSObject result = new JSObject();
+            result.put("granted", true);
+            call.resolve(result);
+            return;
+        }
+        requestPermissionForAlias("microphone", call, "microphonePermissionsCallback");
+    }
+
+    @PermissionCallback
+    private void microphonePermissionsCallback(PluginCall call) {
+        if (call == null) return;
+        JSObject result = new JSObject();
+        result.put("granted", isMicrophoneGranted());
+        call.resolve(result);
     }
 
     @Override
@@ -531,31 +613,38 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
     }
 
     private void emitRemappedAzimuth(float[] rotMat) {
+        if (rotMat == null || rotMat.length < 9) return;
         long now = android.os.SystemClock.elapsedRealtime();
         if (now - lastCompassEmitMs < 40L) return;
         lastCompassEmitMs = now;
 
-        int remapX = SensorManager.AXIS_X;
-        int remapY = SensorManager.AXIS_Y;
-
-        // Automatic posture detection for tilt compensation:
-        // If gravity Z is smaller than gravity Y in magnitude, the device is held upright/vertical in hand.
-        if (gravityValues != null && Math.abs(gravityValues[2]) < Math.abs(gravityValues[1])) {
-            remapX = SensorManager.AXIS_X;
-            remapY = SensorManager.AXIS_Z;
+        float[] g = this.gravityValues;
+        if (g != null && g.length >= 3) {
+            float norm = (float) Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+            if (norm > 0.5f) {
+                float absZRatio = Math.abs(g[2]) / norm;
+                if (!isUprightPosture && absZRatio < 0.50f) {
+                    isUprightPosture = true;
+                } else if (isUprightPosture && absZRatio > 0.65f) {
+                    isUprightPosture = false;
+                }
+            }
         }
+
+        int remapX = SensorManager.AXIS_X;
+        int remapY = isUprightPosture ? SensorManager.AXIS_Z : SensorManager.AXIS_Y;
 
         switch (getScreenDisplayRotation()) {
             case Surface.ROTATION_90:
-                remapX = SensorManager.AXIS_Y;
+                remapX = isUprightPosture ? SensorManager.AXIS_Z : SensorManager.AXIS_Y;
                 remapY = SensorManager.AXIS_MINUS_X;
                 break;
             case Surface.ROTATION_180:
                 remapX = SensorManager.AXIS_MINUS_X;
-                remapY = SensorManager.AXIS_MINUS_Y;
+                remapY = isUprightPosture ? SensorManager.AXIS_Z : SensorManager.AXIS_MINUS_Y;
                 break;
             case Surface.ROTATION_270:
-                remapX = SensorManager.AXIS_MINUS_Y;
+                remapX = isUprightPosture ? SensorManager.AXIS_MINUS_Z : SensorManager.AXIS_MINUS_Y;
                 remapY = SensorManager.AXIS_X;
                 break;
             default:
@@ -564,63 +653,115 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
 
         float[] remapped = new float[9];
         float[] orientation = new float[3];
-        if (!SensorManager.remapCoordinateSystem(rotMat, remapX, remapY, remapped)) {
-            remapped = rotMat;
+        try {
+            if (!SensorManager.remapCoordinateSystem(rotMat, remapX, remapY, remapped)) {
+                remapped = rotMat;
+            }
+            SensorManager.getOrientation(remapped, orientation);
+            double azimuthDeg = (Math.toDegrees(orientation[0]) + 360.0) % 360.0;
+            if (Double.isNaN(azimuthDeg) || Double.isInfinite(azimuthDeg)) {
+                return;
+            }
+            JSObject payload = new JSObject();
+            payload.put("heading", azimuthDeg);
+            payload.put("accuracy", currentAccuracy);
+            notifyListeners("compassReading", payload);
+        } catch (Exception ignored) {
+            // Protect UI from malformed OEM sensor matrices
         }
-        SensorManager.getOrientation(remapped, orientation);
-        double azimuthDeg = (Math.toDegrees(orientation[0]) + 360.0) % 360.0;
-
-        JSObject payload = new JSObject();
-        payload.put("heading", azimuthDeg);
-        payload.put("accuracy", currentAccuracy);
-        notifyListeners("compassReading", payload);
     }
 
     private void tryComputeAndEmitAzimuth() {
-        if (gravityValues == null || geomagneticValues == null) return;
+        float[] g = this.gravityValues;
+        float[] m = this.geomagneticValues;
+        if (g == null || m == null || g.length < 3 || m.length < 3) return;
         float[] r = new float[9];
         float[] iMat = new float[9];
-        if (SensorManager.getRotationMatrix(r, iMat, gravityValues, geomagneticValues)) {
-            emitRemappedAzimuth(r);
+        try {
+            if (SensorManager.getRotationMatrix(r, iMat, g, m)) {
+                emitRemappedAzimuth(r);
+            }
+        } catch (Exception ignored) {
+            // ignore transient invalid matrices
         }
     }
 
     @Override
     public void onSensorChanged(SensorEvent event) {
-        if (!compassRequested || event == null || event.sensor == null) return;
-        int type = event.sensor.getType();
-        if (type == Sensor.TYPE_MAGNETIC_FIELD) {
-            currentAccuracy = event.accuracy;
-            geomagneticValues = event.values.clone();
-            tryComputeAndEmitAzimuth();
-        } else if (type == Sensor.TYPE_ACCELEROMETER || type == Sensor.TYPE_GRAVITY) {
-            gravityValues = event.values.clone();
-            tryComputeAndEmitAzimuth();
-        } else if (
-            type == Sensor.TYPE_ROTATION_VECTOR ||
-            type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
-            type == Sensor.TYPE_GAME_ROTATION_VECTOR
-        ) {
-            if (magnetSensor == null) {
+        if (!compassRequested || event == null || event.sensor == null || event.values == null) return;
+        try {
+            int type = event.sensor.getType();
+            if (type == Sensor.TYPE_MAGNETIC_FIELD) {
+                if (event.values.length < 3) return;
                 currentAccuracy = event.accuracy;
+                geomagneticValues = new float[] { event.values[0], event.values[1], event.values[2] };
+                if (!hasTrueNorthVectorReading) {
+                    tryComputeAndEmitAzimuth();
+                }
+            } else if (type == Sensor.TYPE_GRAVITY) {
+                if (event.values.length < 3) return;
+                hasGravitySensorReading = true;
+                gravityValues = new float[] { event.values[0], event.values[1], event.values[2] };
+                if (!hasTrueNorthVectorReading) {
+                    tryComputeAndEmitAzimuth();
+                }
+            } else if (type == Sensor.TYPE_ACCELEROMETER) {
+                if (event.values.length < 3) return;
+                if (!hasGravitySensorReading) {
+                    float[] prev = this.gravityValues;
+                    if (prev == null || prev.length < 3) {
+                        gravityValues = new float[] { event.values[0], event.values[1], event.values[2] };
+                    } else {
+                        final float alpha = 0.8f;
+                        gravityValues = new float[] {
+                            alpha * prev[0] + (1f - alpha) * event.values[0],
+                            alpha * prev[1] + (1f - alpha) * event.values[1],
+                            alpha * prev[2] + (1f - alpha) * event.values[2]
+                        };
+                    }
+                    if (!hasTrueNorthVectorReading) {
+                        tryComputeAndEmitAzimuth();
+                    }
+                }
+            } else if (
+                type == Sensor.TYPE_ROTATION_VECTOR ||
+                type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
+                type == Sensor.TYPE_GAME_ROTATION_VECTOR
+            ) {
+                if (event.values.length < 3) return;
+                if (type != Sensor.TYPE_GAME_ROTATION_VECTOR) {
+                    hasTrueNorthVectorReading = true;
+                }
+                if (magnetSensor == null) {
+                    currentAccuracy = event.accuracy;
+                }
+                int vecLen = Math.min(event.values.length, 4);
+                float[] rotVec = new float[vecLen];
+                System.arraycopy(event.values, 0, rotVec, 0, vecLen);
+                float[] r = new float[9];
+                SensorManager.getRotationMatrixFromVector(r, rotVec);
+                emitRemappedAzimuth(r);
             }
-            float[] r = new float[9];
-            SensorManager.getRotationMatrixFromVector(r, event.values);
-            emitRemappedAzimuth(r);
+        } catch (Exception ignored) {
+            // Never allow malformed sensor events to crash the Android app
         }
     }
 
     @Override
     public void onAccuracyChanged(Sensor sensor, int accuracy) {
         if (sensor == null) return;
-        int type = sensor.getType();
-        if (
-            type == Sensor.TYPE_MAGNETIC_FIELD ||
-            type == Sensor.TYPE_ROTATION_VECTOR ||
-            type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
-            type == Sensor.TYPE_GAME_ROTATION_VECTOR
-        ) {
-            currentAccuracy = accuracy;
+        try {
+            int type = sensor.getType();
+            if (
+                type == Sensor.TYPE_MAGNETIC_FIELD ||
+                type == Sensor.TYPE_ROTATION_VECTOR ||
+                type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
+                type == Sensor.TYPE_GAME_ROTATION_VECTOR
+            ) {
+                currentAccuracy = accuracy;
+            }
+        } catch (Exception ignored) {
+            // ignore
         }
     }
 }
