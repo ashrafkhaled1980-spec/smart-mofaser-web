@@ -273,14 +273,17 @@ export async function showMobilePrayerNotification(
     return false;
   }
 
+  const baseUrl = ((import.meta.env?.BASE_URL as string | undefined) || "/").replace(/\/?$/, "/");
+  const iconUrl = `${baseUrl}pwa-192x192.png`;
+
   const options: NotificationOptions & {
     renotify?: boolean;
     vibrate?: number[];
     silent?: boolean;
   } = {
     body,
-    icon: "/pwa-192x192.png",
-    badge: "/pwa-192x192.png",
+    icon: iconUrl,
+    badge: iconUrl,
     dir: "rtl",
     lang: "ar",
     tag: tag || "noor-prayer-alert",

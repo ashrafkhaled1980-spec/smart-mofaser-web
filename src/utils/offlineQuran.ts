@@ -1464,13 +1464,14 @@ export async function getQariCachedAyahSet(qariId: string): Promise<Set<number>>
   }
 }
 
+let proxyAudioUnavailable = false;
+
 export async function resolvePlayableAyahAudio(
   qariId: string,
   ayahNumber: number
 ): Promise<{ src: string; isObjectUrl: boolean; isCached: boolean }> {
   const cacheKey = getAyahAudioProxyPath(qariId, ayahNumber);
   const directUrl = getAyahAudioDirectUrl(qariId, ayahNumber);
-  const fetchUrl = isStandaloneMobileRuntime() ? directUrl : cacheKey;
 
   if (typeof caches !== "undefined") {
     try {
@@ -1490,11 +1491,47 @@ export async function resolvePlayableAyahAudio(
     throw new Error("هذه الآية غير محمّلة للاستماع بدون إنترنت. / This Ayah is not downloaded for offline playback.");
   }
 
+  const isStaticHost =
+    typeof window !== "undefined" && window.location.hostname.endsWith(".github.io");
+  const shouldTryProxy = !isStandaloneMobileRuntime() && !isStaticHost && !proxyAudioUnavailable;
+
+  if (shouldTryProxy) {
+    try {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? window.setTimeout(() => controller.abort(), 3500) : null;
+      try {
+        const res = await fetch(cacheKey, { signal: controller?.signal });
+        const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+        if (res.ok && (ct.includes("audio") || ct.includes("octet-stream"))) {
+          if (typeof caches !== "undefined") {
+            try {
+              const cache = await caches.open(AUDIO_CACHE_NAME);
+              await cache.put(cacheKey, res.clone());
+              await recordAudioMeta(qariId, ayahNumber);
+            } catch {
+              // ignore cache write error
+            }
+          }
+          const blob = await res.blob();
+          const objectUrl = URL.createObjectURL(blob);
+          return { src: objectUrl, isObjectUrl: true, isCached: true };
+        }
+        if (res.status === 404 || ct.includes("text/html")) {
+          proxyAudioUnavailable = true;
+        }
+      } finally {
+        if (timer !== null) window.clearTimeout(timer);
+      }
+    } catch {
+      // Fall back to direct CDN URL
+    }
+  }
+
   if (typeof caches !== "undefined") {
-    fetch(fetchUrl)
+    fetch(directUrl)
       .then(async (res) => {
         if (!res.ok) return;
-        const ct = res.headers.get("content-type") ?? "";
+        const ct = (res.headers.get("content-type") ?? "").toLowerCase();
         if (!ct.includes("audio") && !ct.includes("octet-stream")) return;
         const cache = await caches.open(AUDIO_CACHE_NAME);
         await cache.put(cacheKey, res.clone());
@@ -1503,7 +1540,7 @@ export async function resolvePlayableAyahAudio(
       .catch(() => {});
   }
 
-  return { src: fetchUrl, isObjectUrl: false, isCached: false };
+  return { src: directUrl, isObjectUrl: false, isCached: false };
 }
 
 export async function downloadAudioBatch(options: {

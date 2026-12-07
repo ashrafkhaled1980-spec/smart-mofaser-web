@@ -400,7 +400,7 @@ async function handleTts(req, res) {
       return;
     }
 
-    const ttsCacheKey = cleanText.length <= 1800 ? `${selectedVoice}|${cleanStyle}|${cleanText}` : "";
+    const ttsCacheKey = cleanText.length <= 2200 ? `${selectedVoice}|${cleanStyle}|${cleanText}` : "";
     if (ttsCacheKey) {
       const cachedAudio = ttsAudioCache.get(ttsCacheKey);
       if (cachedAudio) {

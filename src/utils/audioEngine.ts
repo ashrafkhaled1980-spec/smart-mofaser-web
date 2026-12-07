@@ -8,9 +8,22 @@ import { playNativeAdhan, stopNativeAdhan } from "./widgetBridge";
 export type AdhanMuezzinId = "makkah" | "madinah" | "egypt";
 export type AdhanPlaybackMode = "full" | "takbir_only";
 
+function resolvePublicAssetUrl(relativePath: string): string {
+  const cleanRel = relativePath.replace(/^\/+/, "");
+  const base = (import.meta.env?.BASE_URL as string | undefined) || "/";
+  const normalizedBase = base.endsWith("/") ? base : `${base}/`;
+  return `${normalizedBase}${cleanRel}`;
+}
+
+function getAssetCandidateUrls(relativePath: string): string[] {
+  const primary = resolvePublicAssetUrl(relativePath);
+  const rootFallback = `/${relativePath.replace(/^\/+/, "")}`;
+  return primary === rootFallback ? [primary] : [primary, rootFallback];
+}
+
 interface AdhanTrackMeta {
   id: AdhanMuezzinId;
-  audioPath: string;
+  audioRelPath: string;
   fadeStartSec: number;
   twoTakbirsEndSec: number;
 }
@@ -18,19 +31,19 @@ interface AdhanTrackMeta {
 const ADHAN_TRACKS: Record<AdhanMuezzinId, AdhanTrackMeta> = {
   makkah: {
     id: "makkah",
-    audioPath: "/audio/adhan-makkah.mp3",
+    audioRelPath: "audio/adhan-makkah.mp3",
     fadeStartSec: 11.4,
     twoTakbirsEndSec: 12.4,
   },
   madinah: {
     id: "madinah",
-    audioPath: "/audio/adhan-madinah.mp3",
+    audioRelPath: "audio/adhan-madinah.mp3",
     fadeStartSec: 8.8,
     twoTakbirsEndSec: 9.45,
   },
   egypt: {
     id: "egypt",
-    audioPath: "/audio/adhan-egypt.mp3",
+    audioRelPath: "audio/adhan-egypt.mp3",
     fadeStartSec: 13.0,
     twoTakbirsEndSec: 14.0,
   },
@@ -112,16 +125,16 @@ function cleanupNativeTtsListeners(): void {
   }
 }
 
-const REMINDER_AUDIO_PATHS: Record<PrayerKey, string> = {
-  fajr: "/audio/reminder-fajr.mp3",
-  sunrise: "/audio/reminder-sunrise.mp3",
-  dhuhr: "/audio/reminder-dhuhr.mp3",
-  asr: "/audio/reminder-asr.mp3",
-  maghrib: "/audio/reminder-maghrib.mp3",
-  isha: "/audio/reminder-isha.mp3",
+const REMINDER_AUDIO_REL_PATHS: Record<PrayerKey, string> = {
+  fajr: "audio/reminder-fajr.mp3",
+  sunrise: "audio/reminder-sunrise.mp3",
+  dhuhr: "audio/reminder-dhuhr.mp3",
+  asr: "audio/reminder-asr.mp3",
+  maghrib: "audio/reminder-maghrib.mp3",
+  isha: "audio/reminder-isha.mp3",
 };
 
-const SALAWAT_AUDIO_PATH = "/audio/reminder-salawat.mp3";
+const SALAWAT_AUDIO_REL_PATH = "audio/reminder-salawat.mp3";
 
 const playbackListeners = new Set<(playing: boolean) => void>();
 
@@ -397,14 +410,26 @@ export async function playRealAdhan(options?: {
     }
   }
 
-  const startHtmlAudio = async (audio: HTMLAudioElement): Promise<"playing" | "blocked" | "error"> => {
+  const candidateUrls = getAssetCandidateUrls(track.audioRelPath);
+
+  const startHtmlAudio = async (
+    audio: HTMLAudioElement,
+    srcUrl: string
+  ): Promise<"playing" | "blocked" | "error"> => {
     if (adhanSessionId !== activeAdhanSessionId) return "error";
     activeAdhanAudio = audio;
     audio.muted = false;
     audio.volume = 1;
-    audio.src = track.audioPath;
-    audio.currentTime = 0;
+    try {
+      if (audio.readyState > 0) {
+        audio.currentTime = 0;
+      }
+    } catch {
+      // ignore
+    }
+    audio.src = srcUrl;
 
+    let started = false;
     audio.onended = () => {
       if (adhanSessionId !== activeAdhanSessionId) return;
       clearAdhanMonitor();
@@ -418,13 +443,16 @@ export async function playRealAdhan(options?: {
 
     audio.onerror = () => {
       if (adhanSessionId !== activeAdhanSessionId) return;
+      if (!started) {
+        // Let play() catch handle startup failure so candidate/fresh-audio retries can run without premature chime
+        return;
+      }
       clearAdhanMonitor();
       audio.volume = 1;
       if (activeAdhanAudio === audio) {
         activeAdhanAudio = null;
       }
       notifyPlaybackState(false);
-      playAdhanChime();
       options?.onEnded?.();
     };
 
@@ -453,6 +481,7 @@ export async function playRealAdhan(options?: {
         audio.pause();
         return "error";
       }
+      started = true;
       audioUnlocked = true;
       notifyPlaybackState(true);
       return "playing";
@@ -475,12 +504,27 @@ export async function playRealAdhan(options?: {
     return false;
   }
 
-  let status = await startHtmlAudio(audio);
+  let status: "playing" | "blocked" | "error" = "error";
+  for (let idx = 0; idx < candidateUrls.length; idx++) {
+    if (adhanSessionId !== activeAdhanSessionId) {
+      return false;
+    }
+    const targetAudio = idx === 0 ? audio : (() => {
+      const freshAudio = new Audio();
+      freshAudio.preload = "auto";
+      return freshAudio;
+    })();
+    status = await startHtmlAudio(targetAudio, candidateUrls[idx]);
+    if (status === "playing" || status === "blocked") {
+      break;
+    }
+  }
+
   if (status === "error" && adhanSessionId === activeAdhanSessionId) {
-    // Retry once with a fresh Audio instance in case the reused element hit AbortError or stale state
+    // Retry once with a fresh Audio instance on primary URL in case reused element hit AbortError
     const freshAudio = new Audio();
     freshAudio.preload = "auto";
-    status = await startHtmlAudio(freshAudio);
+    status = await startHtmlAudio(freshAudio, candidateUrls[0]);
   }
 
   if (status === "playing") {
@@ -561,7 +605,7 @@ function getMaleVoiceRegex(isEnglish: boolean): RegExp {
 function getFemaleVoiceRegex(isEnglish: boolean): RegExp {
   return isEnglish
     ? /samantha|victoria|karen|zira|aria|jenny|en-us-x-iob|en-us-x-sfg|female|woman/i
-    : /ar-xa-x-arz|ar-xa-x-are|\barz[-_]|are[-_]|salma|laila|zeina|rana|fatima|mariam|zariyah|noura|amira|_f0|\bfemale\b|woman/i;
+    : /ar-xa-x-arz|ar-xa-x-are|\barz[-_]|are[-_]|salma|laila|leila|zeina|rana|fatima|mariam|maryam|zariyah|noura|amira|hoda|zahra|hayam|amina|nadia|_f0|\bfemale\b|woman/i;
 }
 
 function pickMaleVoiceForSpeech(
@@ -788,10 +832,29 @@ function speakTextWithDeviceTts(
     }
   };
 
-  if (options?.delayStartMs && options.delayStartMs > 0) {
-    window.setTimeout(() => speakChunkAt(0), options.delayStartMs);
-  } else {
+  let started = false;
+  const startSpeaking = () => {
+    if (started || sessionId !== activeSpeechSessionId) return;
+    started = true;
     speakChunkAt(0);
+  };
+
+  const scheduleStart = () => {
+    if (options?.delayStartMs && options.delayStartMs > 0) {
+      window.setTimeout(startSpeaking, options.delayStartMs);
+    } else {
+      startSpeaking();
+    }
+  };
+
+  if (window.speechSynthesis.getVoices().length > 0) {
+    scheduleStart();
+  } else {
+    window.speechSynthesis.onvoiceschanged = () => {
+      window.speechSynthesis.onvoiceschanged = null;
+      scheduleStart();
+    };
+    window.setTimeout(scheduleStart, 250);
   }
   return true;
 }
@@ -1158,7 +1221,7 @@ export async function requestAndPlayGeminiTts(
     try {
       const segments = options?.translateToEnglish
         ? [text.trim()]
-        : splitNeuralTtsChunks(text, 900);
+        : splitNeuralTtsChunks(text, 1950);
 
       if (segments.length > 0) {
         let nextPromise: Promise<{ audioBase64: string; mimeType: string }> | null =
@@ -1380,8 +1443,14 @@ async function playAudioSourceToCompletion(
       try {
         el.muted = false;
         el.volume = 1;
+        try {
+          if (el.readyState > 0) {
+            el.currentTime = 0;
+          }
+        } catch {
+          // ignore
+        }
         el.src = src;
-        el.currentTime = 0;
         const playPromise = el.play();
         if (playPromise && typeof playPromise.then === "function") {
           playPromise
@@ -1430,6 +1499,27 @@ async function playAudioSourceToCompletion(
   } catch {
     return "error";
   }
+}
+
+async function playAudioCandidatesToCompletion(
+  audio: HTMLAudioElement | null,
+  urls: string[],
+  sessionAtStart: number,
+  maxWaitMs = 6500
+): Promise<"ended" | "blocked" | "error"> {
+  let lastStatus: "ended" | "blocked" | "error" = "error";
+  for (let i = 0; i < urls.length; i++) {
+    if (sessionAtStart !== activeSpeechSessionId) return "ended";
+    const el = i === 0 ? audio : new Audio();
+    if (el && i > 0) {
+      el.preload = "auto";
+    }
+    lastStatus = await playAudioSourceToCompletion(el, urls[i], sessionAtStart, maxWaitMs);
+    if (lastStatus === "ended" || lastStatus === "blocked") {
+      return lastStatus;
+    }
+  }
+  return lastStatus;
 }
 
 async function speakNativeOrWebArabicPhrase(
@@ -1546,7 +1636,7 @@ export async function playPrePrayerReminderVoice(
 ): Promise<void> {
   const displayPhrase = getReminderPhraseForPrayer(prayerKey);
   const ttsPhrase = REMINDER_TTS_PHRASES[prayerKey] ?? displayPhrase;
-  const localAudioPath = REMINDER_AUDIO_PATHS[prayerKey];
+  const localAudioRelPath = REMINDER_AUDIO_REL_PATHS[prayerKey];
 
   // Stop any previous TTS/reminder without waiting, keeping synchronous user-gesture lock intact
   stopActiveTts();
@@ -1558,8 +1648,13 @@ export async function playPrePrayerReminderVoice(
 
   // 1. Primary path: Bundled offline MP3 spoken audio ("اقتربت صلاة ...")
   const remEl = getReminderAudioElement();
-  if (remEl && localAudioPath) {
-    const mp3Status = await playAudioSourceToCompletion(remEl, localAudioPath, sessionAtStart, 6000);
+  if (remEl && localAudioRelPath) {
+    const mp3Status = await playAudioCandidatesToCompletion(
+      remEl,
+      getAssetCandidateUrls(localAudioRelPath),
+      sessionAtStart,
+      6000
+    );
     if (mp3Status === "ended" || sessionAtStart !== activeSpeechSessionId) {
       return;
     }
@@ -1620,7 +1715,12 @@ export async function playSalawatReminderVoice(options?: {
   // 1. Primary path: Bundled offline MP3 spoken audio
   const remEl = getReminderAudioElement();
   if (remEl) {
-    const mp3Status = await playAudioSourceToCompletion(remEl, SALAWAT_AUDIO_PATH, sessionAtStart, 8000);
+    const mp3Status = await playAudioCandidatesToCompletion(
+      remEl,
+      getAssetCandidateUrls(SALAWAT_AUDIO_REL_PATH),
+      sessionAtStart,
+      8000
+    );
     if (mp3Status === "ended" || sessionAtStart !== activeSpeechSessionId) {
       return;
     }

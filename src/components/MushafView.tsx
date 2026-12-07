@@ -65,6 +65,7 @@ import {
   fetchWaseetTafsirPageOnline,
   fetchWaseetTafsirSurahOnline,
   getAllQuranGlobalAyahNumbers,
+  getAyahAudioDirectUrl,
   getJuzGlobalAyahNumbers,
   getOfflineEnglishPage,
   getOfflineEnglishPagesCount,
@@ -939,6 +940,31 @@ export const MushafView: React.FC<MushafViewProps> = ({
     handleToggleExpandedWriting,
   ]);
 
+  const unlockRecitationAudioElement = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!audio.currentSrc && !audio.getAttribute("src")) {
+      audio.muted = true;
+      audio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      audio
+        .play()
+        .then(() => {
+          if (audio.src.startsWith("data:audio/wav")) {
+            audio.pause();
+            if (audio.readyState > 0) {
+              audio.currentTime = 0;
+            }
+          }
+          audio.muted = false;
+        })
+        .catch(() => {
+          audio.muted = false;
+        });
+    } else {
+      audio.muted = false;
+    }
+  };
+
   // Play Qari recitation using offline CacheStorage Blob URL when cached, or same-origin proxy online
   useEffect(() => {
     const audio = audioRef.current;
@@ -965,10 +991,26 @@ export const MushafView: React.FC<MushafViewProps> = ({
         if (isObjectUrl) {
           activeObjectUrlRef.current = src;
         }
+        audioRef.current.muted = false;
+        audioRef.current.volume = 1;
         if (audioRef.current.src !== src) {
           audioRef.current.src = src;
         }
-        await audioRef.current.play();
+        try {
+          await audioRef.current.play();
+        } catch (playErr) {
+          const directUrl = getAyahAudioDirectUrl(qariId, playingGlobalAyah);
+          if (!cancelled && audioRef.current && src !== directUrl) {
+            if (isObjectUrl && activeObjectUrlRef.current === src) {
+              URL.revokeObjectURL(src);
+              activeObjectUrlRef.current = null;
+            }
+            audioRef.current.src = directUrl;
+            await audioRef.current.play();
+          } else {
+            throw playErr;
+          }
+        }
       })
       .catch((err) => {
         if (cancelled) return;
@@ -1023,6 +1065,31 @@ export const MushafView: React.FC<MushafViewProps> = ({
       setIsPlaying(false);
       setPlayingGlobalAyah(null);
     }
+  };
+
+  const handleAudioError = () => {
+    if (!isPlaying || playingGlobalAyah === null || !audioRef.current) return;
+    const directUrl = getAyahAudioDirectUrl(qariId, playingGlobalAyah);
+    if (audioRef.current.src !== directUrl) {
+      audioRef.current.src = directUrl;
+      audioRef.current.play().catch(() => {
+        setIsPlaying(false);
+        setAudioError(
+          t(
+            "تعذر تشغيل التلاوة. تأكد من الاتصال أو تحميل التلاوة للاستماع بدون نت.",
+            "Could not play recitation. Check connection or download audio for offline use."
+          )
+        );
+      });
+      return;
+    }
+    setIsPlaying(false);
+    setAudioError(
+      t(
+        "تعذر تشغيل التلاوة. تأكد من الاتصال أو تحميل التلاوة للاستماع بدون نت.",
+        "Could not play recitation. Check connection or download audio for offline use."
+      )
+    );
   };
 
   const filteredSurahs = useMemo(() => {
@@ -1528,7 +1595,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
   return (
     <>
-      <audio ref={audioRef} onEnded={handleAudioEnded} className="hidden" />
+      <audio ref={audioRef} onEnded={handleAudioEnded} onError={handleAudioError} className="hidden" />
 
       {/* Full-Screen Authentic Mushaf Mode */}
       {viewMode === "mushaf" ? (
@@ -1563,6 +1630,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
             if (playingGlobalAyah === ayah.number && isPlaying) {
               setIsPlaying(false);
             } else {
+              unlockRecitationAudioElement();
               setPlayingGlobalAyah(ayah.number);
               setIsPlaying(true);
               onUpdateLastRead(ayah.surahNumber, ayah.numberInSurah);
@@ -1930,6 +1998,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                                 if (active) {
                                   setIsPlaying(false);
                                 } else {
+                                  unlockRecitationAudioElement();
                                   setPlayingGlobalAyah(ayah.number);
                                   setIsPlaying(true);
                                   onUpdateLastRead(surahData.number, ayah.numberInSurah);
@@ -2429,6 +2498,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                           if (isPlaying) {
                             setIsPlaying(false);
                           } else {
+                            unlockRecitationAudioElement();
                             if (playingGlobalAyah === null) {
                               setPlayingGlobalAyah(activeAyahList[0].number);
                             }
@@ -2451,6 +2521,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                               (a) => a.number === playingGlobalAyah
                             );
                             if (idx > 0) {
+                              unlockRecitationAudioElement();
                               setPlayingGlobalAyah(activeAyahList[idx - 1].number);
                               setIsPlaying(true);
                             }
@@ -2467,6 +2538,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                               (a) => a.number === playingGlobalAyah
                             );
                             if (idx !== -1 && idx + 1 < activeAyahList.length) {
+                              unlockRecitationAudioElement();
                               setPlayingGlobalAyah(activeAyahList[idx + 1].number);
                               setIsPlaying(true);
                             }
