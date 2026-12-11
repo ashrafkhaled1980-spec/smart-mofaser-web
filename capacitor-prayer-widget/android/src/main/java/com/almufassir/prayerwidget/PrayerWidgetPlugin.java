@@ -245,10 +245,10 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         if (sensorManager == null || sensor == null) return false;
         try {
             return sensorManager.registerListener(this, sensor, preferredDelay);
-        } catch (RuntimeException err) {
+        } catch (SecurityException | RuntimeException err) {
             try {
                 return sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI);
-            } catch (RuntimeException ignored) {
+            } catch (SecurityException | RuntimeException ignored) {
                 return false;
             }
         }
