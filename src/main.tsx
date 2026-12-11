@@ -5,9 +5,24 @@ import App from './App.tsx';
 import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  const isNativeApp = Capacitor.isNativePlatform();
+  let isNativeApp = false;
+  try {
+    isNativeApp = Capacitor.isNativePlatform();
+  } catch {
+    isNativeApp = false;
+  }
+
   if (import.meta.env.PROD && !isNativeApp) {
-    registerSW({immediate: true});
+    try {
+      registerSW({
+        immediate: true,
+        onRegisterError() {
+          // Ignore SW registration errors on restricted WebViews
+        },
+      });
+    } catch {
+      // Ignore SW init errors
+    }
   } else {
     const hadController = Boolean(navigator.serviceWorker.controller);
     Promise.all([
@@ -45,4 +60,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   }
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(<App />);
+}

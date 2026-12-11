@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
+import android.hardware.GeomagneticField;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -236,19 +237,23 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
     }
 
     private Sensor gravitySensor = null;
-    private Sensor gameRotationSensor = null;
     private volatile boolean hasGravitySensorReading = false;
     private volatile boolean hasTrueNorthVectorReading = false;
     private volatile boolean isUprightPosture = false;
+    private Double compassLatitude = null;
+    private Double compassLongitude = null;
+    private double smoothedSin = 0.0;
+    private double smoothedCos = 0.0;
+    private boolean hasSmoothedCompass = false;
 
     private boolean safeRegisterSensor(Sensor sensor, int preferredDelay) {
         if (sensorManager == null || sensor == null) return false;
         try {
             return sensorManager.registerListener(this, sensor, preferredDelay);
-        } catch (RuntimeException err) {
+        } catch (SecurityException | RuntimeException err) {
             try {
                 return sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI);
-            } catch (RuntimeException ignored) {
+            } catch (SecurityException | RuntimeException ignored) {
                 return false;
             }
         }
@@ -270,10 +275,16 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
             accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
             magnetSensor = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
-            gameRotationSensor =
-                (rotationSensor == null && magnetSensor == null)
-                    ? sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-                    : null;
+
+            // Require an actual magnetometer-backed orientation source so devices without a compass
+            // don't emit arbitrary relative yaw as True North.
+            boolean hasMagnetBacking =
+                rotationSensor != null ||
+                (magnetSensor != null && (gravitySensor != null || accelSensor != null));
+            if (!hasMagnetBacking) {
+                compassRegistered = false;
+                return false;
+            }
 
             if (compassRegistered) {
                 try {
@@ -287,6 +298,9 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
             hasGravitySensorReading = false;
             hasTrueNorthVectorReading = false;
             isUprightPosture = false;
+            hasSmoothedCompass = false;
+            smoothedSin = 0.0;
+            smoothedCos = 0.0;
 
             boolean registered = false;
             if (safeRegisterSensor(rotationSensor, SensorManager.SENSOR_DELAY_GAME)) {
@@ -299,9 +313,6 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
                 registered = true;
             }
             if (safeRegisterSensor(magnetSensor, SensorManager.SENSOR_DELAY_GAME)) {
-                registered = true;
-            }
-            if (!registered && safeRegisterSensor(gameRotationSensor, SensorManager.SENSOR_DELAY_UI)) {
                 registered = true;
             }
 
@@ -324,6 +335,7 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         compassRegistered = false;
         hasGravitySensorReading = false;
         hasTrueNorthVectorReading = false;
+        hasSmoothedCompass = false;
         gravityValues = null;
         geomagneticValues = null;
     }
@@ -332,6 +344,12 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
     public void startCompass(PluginCall call) {
         boolean supported = false;
         try {
+            Double lat = call.getDouble("latitude");
+            Double lng = call.getDouble("longitude");
+            if (lat != null && lng != null && !lat.isNaN() && !lng.isNaN()) {
+                compassLatitude = lat;
+                compassLongitude = lng;
+            }
             compassRequested = true;
             supported = registerCompassSensors();
             if (!supported) {
@@ -614,56 +632,92 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
 
     private void emitRemappedAzimuth(float[] rotMat) {
         if (rotMat == null || rotMat.length < 9) return;
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (now - lastCompassEmitMs < 40L) return;
-        lastCompassEmitMs = now;
 
-        float[] g = this.gravityValues;
-        if (g != null && g.length >= 3) {
-            float norm = (float) Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
-            if (norm > 0.5f) {
-                float absZRatio = Math.abs(g[2]) / norm;
-                if (!isUprightPosture && absZRatio < 0.50f) {
-                    isUprightPosture = true;
-                } else if (isUprightPosture && absZRatio > 0.65f) {
-                    isUprightPosture = false;
+        try {
+            // rotMat transforms device coordinates (X right, Y top, Z out of screen) to
+            // world ENU coordinates (Row0=East, Row1=North, Row2=Up).
+            float screenUp = rotMat[8];
+            float absScreenUp = Math.abs(screenUp);
+            if (!isUprightPosture && absScreenUp < 0.55f) {
+                isUprightPosture = true;
+            } else if (isUprightPosture && absScreenUp > 0.70f) {
+                isUprightPosture = false;
+            }
+
+            double fwdE;
+            double fwdN;
+            if (isUprightPosture) {
+                // Upright holding posture: forward azimuth is out the back of the device (-Z_dev),
+                // invariant across portrait/landscape display rotations and free of gimbal lock.
+                fwdE = -rotMat[2];
+                fwdN = -rotMat[5];
+            } else {
+                // Flat or gently tilted posture: project top edge of current screen orientation onto horizontal ENU.
+                switch (getScreenDisplayRotation()) {
+                    case Surface.ROTATION_90:
+                        fwdE = rotMat[0];
+                        fwdN = rotMat[3];
+                        break;
+                    case Surface.ROTATION_180:
+                        fwdE = -rotMat[1];
+                        fwdN = -rotMat[4];
+                        break;
+                    case Surface.ROTATION_270:
+                        fwdE = -rotMat[0];
+                        fwdN = -rotMat[3];
+                        break;
+                    default:
+                        fwdE = rotMat[1];
+                        fwdN = rotMat[4];
+                        break;
                 }
             }
-        }
 
-        int remapX = SensorManager.AXIS_X;
-        int remapY = isUprightPosture ? SensorManager.AXIS_Z : SensorManager.AXIS_Y;
-
-        switch (getScreenDisplayRotation()) {
-            case Surface.ROTATION_90:
-                remapX = isUprightPosture ? SensorManager.AXIS_Z : SensorManager.AXIS_Y;
-                remapY = SensorManager.AXIS_MINUS_X;
-                break;
-            case Surface.ROTATION_180:
-                remapX = SensorManager.AXIS_MINUS_X;
-                remapY = isUprightPosture ? SensorManager.AXIS_Z : SensorManager.AXIS_MINUS_Y;
-                break;
-            case Surface.ROTATION_270:
-                remapX = isUprightPosture ? SensorManager.AXIS_MINUS_Z : SensorManager.AXIS_MINUS_Y;
-                remapY = SensorManager.AXIS_X;
-                break;
-            default:
-                break;
-        }
-
-        float[] remapped = new float[9];
-        float[] orientation = new float[3];
-        try {
-            if (!SensorManager.remapCoordinateSystem(rotMat, remapX, remapY, remapped)) {
-                remapped = rotMat;
-            }
-            SensorManager.getOrientation(remapped, orientation);
-            double azimuthDeg = (Math.toDegrees(orientation[0]) + 360.0) % 360.0;
-            if (Double.isNaN(azimuthDeg) || Double.isInfinite(azimuthDeg)) {
+            if (Math.hypot(fwdE, fwdN) < 0.15) {
                 return;
             }
+
+            double magAzimuthDeg = (Math.toDegrees(Math.atan2(fwdE, fwdN)) + 360.0) % 360.0;
+            if (Double.isNaN(magAzimuthDeg) || Double.isInfinite(magAzimuthDeg)) {
+                return;
+            }
+
+            // Convert Magnetic North -> True North using geomagnetic declination when location is known
+            double trueAzimuthDeg = magAzimuthDeg;
+            if (compassLatitude != null && compassLongitude != null) {
+                GeomagneticField geoField = new GeomagneticField(
+                    compassLatitude.floatValue(),
+                    compassLongitude.floatValue(),
+                    0.0f,
+                    System.currentTimeMillis()
+                );
+                trueAzimuthDeg = (magAzimuthDeg + geoField.getDeclination() + 360.0) % 360.0;
+            }
+
+            // Circular EMA low-pass smoothing on every sample before throttling UI events
+            double rad = Math.toRadians(trueAzimuthDeg);
+            double s = Math.sin(rad);
+            double c = Math.cos(rad);
+            if (!hasSmoothedCompass) {
+                smoothedSin = s;
+                smoothedCos = c;
+                hasSmoothedCompass = true;
+            } else {
+                smoothedSin = 0.72 * smoothedSin + 0.28 * s;
+                smoothedCos = 0.72 * smoothedCos + 0.28 * c;
+            }
+
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - lastCompassEmitMs < 40L) return;
+            lastCompassEmitMs = now;
+
+            double smoothedAzimuth = (Math.toDegrees(Math.atan2(smoothedSin, smoothedCos)) + 360.0) % 360.0;
+            if (Double.isNaN(smoothedAzimuth) || Double.isInfinite(smoothedAzimuth)) {
+                return;
+            }
+
             JSObject payload = new JSObject();
-            payload.put("heading", azimuthDeg);
+            payload.put("heading", smoothedAzimuth);
             payload.put("accuracy", currentAccuracy);
             notifyListeners("compassReading", payload);
         } catch (Exception ignored) {
@@ -725,14 +779,11 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
                 }
             } else if (
                 type == Sensor.TYPE_ROTATION_VECTOR ||
-                type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
-                type == Sensor.TYPE_GAME_ROTATION_VECTOR
+                type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR
             ) {
                 if (event.values.length < 3) return;
-                if (type != Sensor.TYPE_GAME_ROTATION_VECTOR) {
-                    hasTrueNorthVectorReading = true;
-                }
-                if (magnetSensor == null) {
+                hasTrueNorthVectorReading = true;
+                if (magnetSensor == null || event.accuracy > currentAccuracy) {
                     currentAccuracy = event.accuracy;
                 }
                 int vecLen = Math.min(event.values.length, 4);
@@ -755,8 +806,7 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
             if (
                 type == Sensor.TYPE_MAGNETIC_FIELD ||
                 type == Sensor.TYPE_ROTATION_VECTOR ||
-                type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
-                type == Sensor.TYPE_GAME_ROTATION_VECTOR
+                type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR
             ) {
                 currentAccuracy = accuracy;
             }

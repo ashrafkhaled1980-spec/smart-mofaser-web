@@ -13,27 +13,10 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        injectRegister: 'script',
+        injectRegister: false,
+        includeManifestIcons: false,
         base: '/smart-mofaser-web/',
         scope: '/smart-mofaser-web/',
-        includeAssets: [
-          'icon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-          'fonts/UthmanicHafs1Ver18.woff2',
-          'audio/adhan-makkah.mp3',
-          'audio/adhan-madinah.mp3',
-          'audio/adhan-egypt.mp3',
-          'audio/reminder-fajr.mp3',
-          'audio/reminder-sunrise.mp3',
-          'audio/reminder-dhuhr.mp3',
-          'audio/reminder-asr.mp3',
-          'audio/reminder-maghrib.mp3',
-          'audio/reminder-isha.mp3',
-          'audio/reminder-salawat.mp3',
-        ],
         devOptions: {
           enabled: false,
         },
@@ -107,6 +90,48 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: /^https:\/\/api\.alquran\.cloud\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'alquran-cloud-cache',
+                expiration: {
+                  maxEntries: 800,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/api\.quran\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'quran-com-api-cache',
+                expiration: {
+                  maxEntries: 700,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/cdn\.islamic\.network\/quran\/audio\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'quran-audio-cdn-cache',
+                expiration: {
+                  maxEntries: 500,
+                  maxAgeSeconds: 60 * 60 * 24 * 180,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
       }),
@@ -129,6 +154,9 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      target: ['chrome88', 'safari14'],
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

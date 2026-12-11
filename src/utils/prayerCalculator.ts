@@ -145,19 +145,27 @@ export const PRAYER_LABELS_EN: Record<PrayerKey, string> = {
 };
 
 export function formatTimeArabic(date: Date): string {
-  return new Intl.DateTimeFormat("ar-EG", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  }).format(date);
+  try {
+    return new Intl.DateTimeFormat("ar-EG", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(date);
+  } catch {
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
 }
 
 export function formatTimeLocalized(date: Date, lang: AppLanguage = "ar"): string {
-  return new Intl.DateTimeFormat(lang === "en" ? "en-US" : "ar-EG", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  }).format(date);
+  try {
+    return new Intl.DateTimeFormat(lang === "en" ? "en-US" : "ar-EG", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(date);
+  } catch {
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
 }
 
 export function formatCountdown(target: Date | null, now: Date): string {
@@ -181,19 +189,27 @@ export function formatHijriDate(date: Date, lang: AppLanguage = "ar"): string {
       year: "numeric",
     }).format(date);
   } catch {
-    return new Intl.DateTimeFormat(fallbackLocale, {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }).format(date);
+    try {
+      return new Intl.DateTimeFormat(fallbackLocale, {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(date);
+    } catch {
+      return date.toDateString();
+    }
   }
 }
 
 export function formatGregorianDate(date: Date, lang: AppLanguage = "ar"): string {
-  return new Intl.DateTimeFormat(lang === "en" ? "en-US" : "ar-EG", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(date);
+  try {
+    return new Intl.DateTimeFormat(lang === "en" ? "en-US" : "ar-EG", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(date);
+  } catch {
+    return date.toLocaleDateString();
+  }
 }

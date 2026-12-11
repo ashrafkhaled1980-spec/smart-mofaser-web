@@ -125,8 +125,12 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [viewMode, setViewMode] = useState<"mushaf" | "study">("mushaf");
   const [expandedWriting, setExpandedWriting] = useState(false);
   const [readingScript, setReadingScript] = useState<"ar" | "en">(() => {
-    const saved = localStorage.getItem("noor_mushaf_script");
-    if (saved === "en" || saved === "ar") return saved;
+    try {
+      const saved = localStorage.getItem("noor_mushaf_script");
+      if (saved === "en" || saved === "ar") return saved;
+    } catch {
+      // ignore storage errors
+    }
     return lang === "en" ? "en" : "ar";
   });
 
@@ -146,8 +150,12 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("index");
 
   const [internalPage, setInternalPage] = useState<number>(() => {
-    const saved = Number(localStorage.getItem("noor_last_page"));
-    if (saved >= 1 && saved <= 604) return saved;
+    try {
+      const saved = Number(localStorage.getItem("noor_last_page"));
+      if (saved >= 1 && saved <= 604) return saved;
+    } catch {
+      // ignore storage errors
+    }
     return SURAH_START_PAGES[selectedSurahNumber] ?? 1;
   });
 
@@ -189,8 +197,12 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [studyFontSize, setStudyFontSize] = useState(28);
   const [showTranslation, setShowTranslation] = useState(() => lang === "en");
   const [tafsirEdition, setTafsirEdition] = useState<TafsirId>(() => {
-    const saved = localStorage.getItem("noor_tafsir_edition");
-    return saved === "waseet" ? "waseet" : "muyassar";
+    try {
+      const saved = localStorage.getItem("noor_tafsir_edition");
+      return saved === "waseet" ? "waseet" : "muyassar";
+    } catch {
+      return "muyassar";
+    }
   });
   const [waseetLoading, setWaseetLoading] = useState(false);
   const [hifzMode, setHifzMode] = useState(false);
@@ -463,7 +475,11 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
   useEffect(() => {
     setPageInput(String(currentPage));
-    localStorage.setItem("noor_last_page", String(currentPage));
+    try {
+      localStorage.setItem("noor_last_page", String(currentPage));
+    } catch {
+      // ignore storage restrictions
+    }
   }, [currentPage]);
 
   useEffect(() => {
@@ -529,47 +545,75 @@ export const MushafView: React.FC<MushafViewProps> = ({
               onUpdateLastReadRef.current(data.ayahs[0].surahNumber, data.ayahs[0].numberInSurah);
             }
           } catch (err) {
-            const enOnly = await getOfflineEnglishPage(pageNum);
-            if (enOnly && enOnly.ayahs.length > 0) {
-              const constructed: MushafPageData = {
-                pageNumber: enOnly.pageNumber,
-                ayahs: enOnly.ayahs.map((ea) => ({
-                  number: ea.number,
-                  numberInSurah: ea.numberInSurah,
-                  surahNumber: ea.surahNumber,
-                  surahName: ea.surahName,
-                  surahEnglishName: ea.surahEnglishName,
-                  surahRevelationType:
-                    SURAHS_META.find((s) => s.number === ea.surahNumber)?.revelationType ??
-                    "Meccan",
-                  juz: ea.juz,
-                  page: ea.page,
-                  hizbQuarter: 1,
-                  sajda: false,
-                  text: "",
-                  tafsir: "",
-                  translation: ea.translation,
-                })),
-              };
-              clientPageCache.set(pageNum, constructed);
-              setPageData(constructed);
+            const bundledFallback = (() => {
+              const ayahs: MushafPageAyah[] = [];
+              for (const surah of Object.values(OFFLINE_FALLBACK_SURAHS)) {
+                for (const a of surah.ayahs) {
+                  if (a.page === pageNum) {
+                    ayahs.push({
+                      ...a,
+                      surahNumber: surah.number,
+                      surahName: surah.name,
+                      surahEnglishName: surah.englishName,
+                      surahRevelationType: surah.revelationType,
+                    });
+                  }
+                }
+              }
+              return ayahs.length > 0 ? { pageNumber: pageNum, ayahs } : null;
+            })();
+
+            if (bundledFallback) {
+              clientPageCache.set(pageNum, bundledFallback);
+              setPageData(bundledFallback);
               setPageLoading(false);
               onUpdateLastReadRef.current(
-                constructed.ayahs[0].surahNumber,
-                constructed.ayahs[0].numberInSurah
+                bundledFallback.ayahs[0].surahNumber,
+                bundledFallback.ayahs[0].numberInSurah
               );
             } else {
-              setPageError(
-                !navigator.onLine
-                  ? t(
-                      "أنت غير متصل بالإنترنت وهذه الصفحة غير محفوظة بعد. يمكنك تحميل المصحف كاملاً من تبويب «بدون نت».",
-                      "You are offline and this page is not saved yet. Download the Mushaf or English Quran from the Offline tab."
-                    )
-                  : err instanceof Error
-                  ? err.message
-                  : t("تعذر جلب صفحة المصحف.", "Failed to load Mushaf page.")
-              );
-              setPageLoading(false);
+              const enOnly = await getOfflineEnglishPage(pageNum);
+              if (enOnly && enOnly.ayahs.length > 0) {
+                const constructed: MushafPageData = {
+                  pageNumber: enOnly.pageNumber,
+                  ayahs: enOnly.ayahs.map((ea) => ({
+                    number: ea.number,
+                    numberInSurah: ea.numberInSurah,
+                    surahNumber: ea.surahNumber,
+                    surahName: ea.surahName,
+                    surahEnglishName: ea.surahEnglishName,
+                    surahRevelationType:
+                      SURAHS_META.find((s) => s.number === ea.surahNumber)?.revelationType ??
+                      "Meccan",
+                    juz: ea.juz,
+                    page: ea.page,
+                    hizbQuarter: 1,
+                    sajda: false,
+                    text: "",
+                    tafsir: "",
+                    translation: ea.translation,
+                  })),
+                };
+                clientPageCache.set(pageNum, constructed);
+                setPageData(constructed);
+                setPageLoading(false);
+                onUpdateLastReadRef.current(
+                  constructed.ayahs[0].surahNumber,
+                  constructed.ayahs[0].numberInSurah
+                );
+              } else {
+                setPageError(
+                  !navigator.onLine
+                    ? t(
+                        "أنت غير متصل بالإنترنت وهذه الصفحة غير محفوظة بعد. يمكنك تحميل المصحف كاملاً من تبويب «بدون نت».",
+                        "You are offline and this page is not saved yet. Download the Mushaf or English Quran from the Offline tab."
+                      )
+                    : err instanceof Error
+                    ? err.message
+                    : t("تعذر جلب صفحة المصحف.", "Failed to load Mushaf page.")
+                );
+                setPageLoading(false);
+              }
             }
           }
         }

@@ -172,9 +172,13 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   const [placeDropdownOpen, setPlaceDropdownOpen] = useState(false);
   const [quickDropdownOpen, setQuickDropdownOpen] = useState(false);
   const [quickPickerOpenOverride, setQuickPickerOpenOverride] = useState<boolean | null>(null);
-  const [hintDismissed, setHintDismissed] = useState<boolean>(
-    () => localStorage.getItem("noor_hide_quick_city_hint") === "1"
-  );
+  const [hintDismissed, setHintDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("noor_hide_quick_city_hint") === "1";
+    } catch {
+      return false;
+    }
+  });
   const quickSearchInputRef = useRef<HTMLInputElement | null>(null);
   const quickSearchWrapperRef = useRef<HTMLDivElement | null>(null);
   const placeSearchWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -276,7 +280,11 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   };
 
   const handleDismissQuickPicker = () => {
-    localStorage.setItem("noor_hide_quick_city_hint", "1");
+    try {
+      localStorage.setItem("noor_hide_quick_city_hint", "1");
+    } catch {
+      // ignore storage restrictions
+    }
     setHintDismissed(true);
     setQuickPickerOpenOverride(false);
     setQuickDropdownOpen(false);
