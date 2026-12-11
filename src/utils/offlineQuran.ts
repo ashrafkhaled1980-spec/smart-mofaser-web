@@ -3,29 +3,30 @@
 
 import { QARI_LIST } from "../data/citiesAndAdhkar";
 import {
-  JUZ_NAMES_AR(..._args: any[]): Promise<any> { return null; }
 import {
-  AppSection(..._args: any[]): Promise<any> { return null; }
 import { postGeminiEndpoint } from "../utils/aiClient";
 import { normalizeArabicForSearch } from "../utils/arabicSearch";
 import {
-  primeTtsAudioPlayback(..._args: any[]): Promise<any> { return null; }
 import { useLanguage } from "../utils/i18n";
 import {
-  clearOfflineEnglishQuran(..._args: any[]): Promise<any> { return null; }
 
 import { QARI_LIST } from "../data/citiesAndAdhkar";
 import {
-  JUZ_NAMES_AR(..._args: any[]): Promise<any> { return null; }
 import {
-  AppSection(..._args: any[]): Promise<any> { return null; }
 import { postGeminiEndpoint } from "../utils/aiClient";
 import { normalizeArabicForSearch } from "../utils/arabicSearch";
 import {
-  primeTtsAudioPlayback(..._args: any[]): Promise<any> { return null; }
 import { useLanguage } from "../utils/i18n";
 import {
-  clearOfflineEnglishQuran(..._args: any[]): Promise<any> { return null; }
+
+import { QARI_LIST } from "../data/citiesAndAdhkar";
+import {
+import {
+import { postGeminiEndpoint } from "../utils/aiClient";
+import { normalizeArabicForSearch } from "../utils/arabicSearch";
+import {
+import { useLanguage } from "../utils/i18n";
+import {
 
 export async function Bookmark(..._args: any[]): Promise<any> { return null; }
 export async function BookOpen(..._args: any[]): Promise<any> { return null; }
