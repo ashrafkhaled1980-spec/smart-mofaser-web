@@ -240,8 +240,14 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
     private volatile boolean hasGravitySensorReading = false;
     private volatile boolean hasTrueNorthVectorReading = false;
     private volatile boolean isUprightPosture = false;
+    private volatile long lastRotationVectorMs = 0L;
+    private volatile int rotationAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;
+    private volatile int magnetAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;
     private Double compassLatitude = null;
     private Double compassLongitude = null;
+    private Double cachedDeclinationLat = null;
+    private Double cachedDeclinationLng = null;
+    private float cachedDeclinationDeg = 0.0f;
     private double smoothedSin = 0.0;
     private double smoothedCos = 0.0;
     private boolean hasSmoothedCompass = false;
@@ -298,6 +304,10 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
             hasGravitySensorReading = false;
             hasTrueNorthVectorReading = false;
             isUprightPosture = false;
+            lastRotationVectorMs = 0L;
+            rotationAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;
+            magnetAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;
+            currentAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;
             hasSmoothedCompass = false;
             smoothedSin = 0.0;
             smoothedCos = 0.0;
@@ -335,6 +345,7 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         compassRegistered = false;
         hasGravitySensorReading = false;
         hasTrueNorthVectorReading = false;
+        lastRotationVectorMs = 0L;
         hasSmoothedCompass = false;
         gravityValues = null;
         geomagneticValues = null;
@@ -682,16 +693,26 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
                 return;
             }
 
-            // Convert Magnetic North -> True North using geomagnetic declination when location is known
+            // Convert Magnetic North -> True North using cached geomagnetic declination when location is known
             double trueAzimuthDeg = magAzimuthDeg;
             if (compassLatitude != null && compassLongitude != null) {
-                GeomagneticField geoField = new GeomagneticField(
-                    compassLatitude.floatValue(),
-                    compassLongitude.floatValue(),
-                    0.0f,
-                    System.currentTimeMillis()
-                );
-                trueAzimuthDeg = (magAzimuthDeg + geoField.getDeclination() + 360.0) % 360.0;
+                if (
+                    cachedDeclinationLat == null ||
+                    cachedDeclinationLng == null ||
+                    Math.abs(cachedDeclinationLat - compassLatitude) > 0.01 ||
+                    Math.abs(cachedDeclinationLng - compassLongitude) > 0.01
+                ) {
+                    GeomagneticField geoField = new GeomagneticField(
+                        compassLatitude.floatValue(),
+                        compassLongitude.floatValue(),
+                        0.0f,
+                        System.currentTimeMillis()
+                    );
+                    cachedDeclinationDeg = geoField.getDeclination();
+                    cachedDeclinationLat = compassLatitude;
+                    cachedDeclinationLng = compassLongitude;
+                }
+                trueAzimuthDeg = (magAzimuthDeg + cachedDeclinationDeg + 360.0) % 360.0;
             }
 
             // Circular EMA low-pass smoothing on every sample before throttling UI events
@@ -740,23 +761,31 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         }
     }
 
+    private boolean isRotationVectorActive(long nowMs) {
+        return hasTrueNorthVectorReading
+            && rotationAccuracy > SensorManager.SENSOR_STATUS_UNRELIABLE
+            && (nowMs - lastRotationVectorMs) < 900L;
+    }
+
     @Override
     public void onSensorChanged(SensorEvent event) {
         if (!compassRequested || event == null || event.sensor == null || event.values == null) return;
         try {
             int type = event.sensor.getType();
+            long nowMs = android.os.SystemClock.elapsedRealtime();
             if (type == Sensor.TYPE_MAGNETIC_FIELD) {
                 if (event.values.length < 3) return;
-                currentAccuracy = event.accuracy;
+                magnetAccuracy = event.accuracy;
                 geomagneticValues = new float[] { event.values[0], event.values[1], event.values[2] };
-                if (!hasTrueNorthVectorReading) {
+                if (!isRotationVectorActive(nowMs)) {
+                    currentAccuracy = magnetAccuracy;
                     tryComputeAndEmitAzimuth();
                 }
             } else if (type == Sensor.TYPE_GRAVITY) {
                 if (event.values.length < 3) return;
                 hasGravitySensorReading = true;
                 gravityValues = new float[] { event.values[0], event.values[1], event.values[2] };
-                if (!hasTrueNorthVectorReading) {
+                if (!isRotationVectorActive(nowMs)) {
                     tryComputeAndEmitAzimuth();
                 }
             } else if (type == Sensor.TYPE_ACCELEROMETER) {
@@ -773,7 +802,7 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
                             alpha * prev[2] + (1f - alpha) * event.values[2]
                         };
                     }
-                    if (!hasTrueNorthVectorReading) {
+                    if (!isRotationVectorActive(nowMs)) {
                         tryComputeAndEmitAzimuth();
                     }
                 }
@@ -782,13 +811,27 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
                 type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR
             ) {
                 if (event.values.length < 3) return;
-                hasTrueNorthVectorReading = true;
-                if (magnetSensor == null || event.accuracy > currentAccuracy) {
-                    currentAccuracy = event.accuracy;
+                rotationAccuracy = event.accuracy;
+                if (
+                    event.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE &&
+                    magnetSensor != null &&
+                    magnetAccuracy > SensorManager.SENSOR_STATUS_UNRELIABLE
+                ) {
+                    return;
                 }
                 int vecLen = Math.min(event.values.length, 4);
                 float[] rotVec = new float[vecLen];
-                System.arraycopy(event.values, 0, rotVec, 0, vecLen);
+                for (int i = 0; i < vecLen; i++) {
+                    float val = event.values[i];
+                    if (Float.isNaN(val) || Float.isInfinite(val)) {
+                        return;
+                    }
+                    rotVec[i] = val;
+                }
+                hasTrueNorthVectorReading = true;
+                lastRotationVectorMs = nowMs;
+                currentAccuracy =
+                    magnetSensor != null ? Math.min(magnetAccuracy, event.accuracy) : event.accuracy;
                 float[] r = new float[9];
                 SensorManager.getRotationMatrixFromVector(r, rotVec);
                 emitRemappedAzimuth(r);
@@ -803,12 +846,15 @@ public class PrayerWidgetPlugin extends Plugin implements SensorEventListener {
         if (sensor == null) return;
         try {
             int type = sensor.getType();
-            if (
-                type == Sensor.TYPE_MAGNETIC_FIELD ||
+            if (type == Sensor.TYPE_MAGNETIC_FIELD) {
+                magnetAccuracy = accuracy;
+                currentAccuracy = accuracy;
+            } else if (
                 type == Sensor.TYPE_ROTATION_VECTOR ||
                 type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR
             ) {
-                currentAccuracy = accuracy;
+                rotationAccuracy = accuracy;
+                currentAccuracy = magnetSensor != null ? Math.min(magnetAccuracy, accuracy) : accuracy;
             }
         } catch (Exception ignored) {
             // ignore

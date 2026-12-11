@@ -76,6 +76,7 @@ import {
   getSurahGlobalAyahNumbers,
   resolvePlayableAyahAudio,
   saveOfflinePage,
+  saveSurahPagesOffline,
   searchAyahOffline,
   searchAyahOnline,
   searchEnglishAyahOffline,
@@ -531,11 +532,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
             offlinePage.ayahs[0].numberInSurah
           );
         } else {
-          // 2. Fallback to network and store in IndexedDB, or standalone offline English Quran
+          // 2. Fallback to CacheStorage/network and store in IndexedDB, or standalone offline English Quran
           try {
-            if (typeof navigator !== "undefined" && !navigator.onLine) {
-              throw new Error("offline");
-            }
             const data = await fetchMushafPageOnline(pageNum);
             clientPageCache.set(pageNum, data);
             void saveOfflinePage(data);
@@ -711,6 +709,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
       try {
         const data = await fetchSurahOnline(selectedSurahNumber);
+        void saveSurahPagesOffline(data);
         if (!cancelled) {
           setSurahData(data);
           setSurahLoading(false);
@@ -758,7 +757,6 @@ export const MushafView: React.FC<MushafViewProps> = ({
     if (pageData.ayahs.length === 0) return;
     const needsWaseet = pageData.ayahs.some((a) => !a.tafsirWaseet);
     if (!needsWaseet) return;
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
 
     let cancelled = false;
     setWaseetLoading(true);
@@ -795,7 +793,6 @@ export const MushafView: React.FC<MushafViewProps> = ({
     if (surahData.ayahs.length === 0) return;
     const needsWaseet = surahData.ayahs.some((a) => !a.tafsirWaseet);
     if (!needsWaseet) return;
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
 
     let cancelled = false;
     setWaseetLoading(true);

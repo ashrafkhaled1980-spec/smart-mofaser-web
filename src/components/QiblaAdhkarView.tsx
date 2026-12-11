@@ -200,10 +200,13 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
     let receivedRelativeOnly = false;
     setSensorState("checking");
 
-    const getScreenAngle = () =>
-      typeof window.screen?.orientation?.angle === "number"
-        ? window.screen.orientation.angle
-        : 0;
+    const getScreenAngle = () => {
+      if (typeof window.screen?.orientation?.angle === "number") {
+        return window.screen.orientation.angle;
+      }
+      const legacyOrientation = (window as unknown as { orientation?: number }).orientation;
+      return typeof legacyOrientation === "number" ? legacyOrientation : 0;
+    };
 
     let absSensor: { stop?: () => void } | null = null;
     try {
@@ -360,7 +363,10 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
       const stopNative = subscribeNativeCompass(
         ({ heading, accuracy }) => {
           receivedNativeSample = true;
-          pushSmoothedHeading(heading, 0.35);
+          // Native plugin already applies circular low-pass smoothing at sensor rate;
+          // apply directly to prevent double-smoothing lag during turns.
+          const normalizedHeading = ((heading % 360) + 360) % 360;
+          setDeviceHeading(normalizedHeading);
           setCompassAccuracy(
             accuracy >= 3 ? "high" : accuracy === 2 ? "medium" : "low"
           );
@@ -380,7 +386,7 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
           stopNative();
           attachWebCompassListeners();
         }
-      }, 2600);
+      }, 3500);
 
       const cleanup = () => {
         window.clearTimeout(fallbackTimer);

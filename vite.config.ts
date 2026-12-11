@@ -155,7 +155,7 @@ export default defineConfig(() => {
       },
     ],
     build: {
-      target: ['chrome88', 'safari14'],
+      target: ['es2019', 'chrome75', 'safari13'],
     },
     resolve: {
       alias: {
