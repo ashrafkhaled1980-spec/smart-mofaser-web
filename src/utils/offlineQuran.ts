@@ -18,7 +18,6 @@ export async function Download(..._args: any[]): Promise<any> { return null; }
 export async function Eye(..._args: any[]): Promise<any> { return null; }
 export async function EyeOff(..._args: any[]): Promise<any> { return null; }
 export async function Home(..._args: any[]): Promise<any> { return null; }
-export async function Image as ImageIcon(..._args: any[]): Promise<any> { return null; }
 export async function Loader2(..._args: any[]): Promise<any> { return null; }
 export async function MessageSquareText(..._args: any[]): Promise<any> { return null; }
 export async function Mic(..._args: any[]): Promise<any> { return null; }
