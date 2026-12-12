@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
-def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def androidxCoordinatorLayoutVersion = "1.2.0"
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
@@ -42,6 +42,7 @@ def resolvedVersionCode = (resolveConfigValue('ANDROID_VERSION_CODE', 'versionCo
 def resolvedVersionName = resolveConfigValue('ANDROID_VERSION_NAME', 'versionName') ?: '1.0.0'
 
 android {
+    compileSdk 35
     namespace = "com.almufassir.muadhin"
     compileSdk = rootProject.ext.compileSdkVersion
 
