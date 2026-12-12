@@ -12,5 +12,8 @@
   },
   "peerDependencies": {
     "@capacitor/core": ">=7.0.0"
+  },
+  "scripts": {
+    "build": "vite build"
   }
 }
