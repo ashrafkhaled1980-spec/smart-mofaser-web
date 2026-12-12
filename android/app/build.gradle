@@ -46,8 +46,8 @@ android {
     namespace = "com.almufassir.muadhin"
 defaultConfig {
         applicationId "com.almufassir.muadhin"
-        minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
+        minSdkVersion 24
+        targetSdkVersion 35
         versionCode resolvedVersionCode
         versionName resolvedVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
