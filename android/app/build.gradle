@@ -1,11 +1,11 @@
 apply plugin: 'com.android.application'
 
-def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxAppCompatVersion = "1.7.0"
 def androidxCoordinatorLayoutVersion = "1.2.0"
-def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
-def junitVersion = rootProject.ext.junitVersion
-def androidxJunitVersion = rootProject.ext.androidxJunitVersion
-def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+def coreSplashScreenVersion = "1.0.1"
+def junitVersion = "4.13.2"
+def androidxJunitVersion = "1.2.1"
+def androidxEspressoCoreVersion = "3.6.1"
 
 def keystoreProps = new Properties()
 def keystorePropsFile = rootProject.file('keystore.properties')
