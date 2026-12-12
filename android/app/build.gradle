@@ -47,7 +47,7 @@ android {
 defaultConfig {
         applicationId "com.almufassir.muadhin"
         minSdkVersion 24
-        targetSdkVersion 35
+        targetSdkVersion 36
         versionCode resolvedVersionCode
         versionName resolvedVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
