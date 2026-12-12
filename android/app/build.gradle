@@ -44,9 +44,7 @@ def resolvedVersionName = resolveConfigValue('ANDROID_VERSION_NAME', 'versionNam
 android {
     compileSdk 35
     namespace = "com.almufassir.muadhin"
-    compileSdk = rootProject.ext.compileSdkVersion
-
-    defaultConfig {
+defaultConfig {
         applicationId "com.almufassir.muadhin"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
