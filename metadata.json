@@ -1,0 +1,6 @@
+{
+  "name": "مصحف النور والمؤذّن",
+  "description": "تطبيق إسلامي متكامل يجمع المصحف الشريف مع التفسير والتلاوة، المؤذن ومواقيت الصلاة الدقيقة، اتجاه القبلة، حصن المسلم، المسبحة، والمُفسّر الذكي.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

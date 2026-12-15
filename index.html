@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>مؤذن ومصحف المفسر الذكي — المصحف الشريف ومواقيت الصلاة</title>
+    <meta
+      name="description"
+      content="تطبيق إسلامي متكامل يجمع المصحف الشريف مع التفسير والتلاوة، المؤذن ومواقيت الصلاة الدقيقة، اتجاه القبلة، حصن المسلم، المسبحة، والمُفسّر الذكي."
+    />
+    <meta property="og:title" content="مؤذن ومصحف المفسر الذكي — المصحف الشريف ومواقيت الصلاة" />
+    <meta
+      property="og:description"
+      content="تطبيق إسلامي متكامل يجمع المصحف الشريف مع التفسير والتلاوة، المؤذن ومواقيت الصلاة الدقيقة، اتجاه القبلة، حصن المسلم، المسبحة، والمُفسّر الذكي."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#14532D" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="المفسر الذكي" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%icon.svg" />
+    <link rel="icon" type="image/png" sizes="512x512" href="%BASE_URL%pwa-512x512.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      @font-face {
+        font-family: "KFGQPC Uthmanic Script HAFS";
+        src: url("%BASE_URL%fonts/UthmanicHafs1Ver18.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: swap;
+      }
+    </style>
+  </head>
+  <body class="bg-[#FBF9F5] text-[#1C1917] dark:bg-[#0D1110] dark:text-[#F2EFE9] antialiased selection:bg-[#14532D]/15 selection:text-[#14532D] dark:selection:bg-[#34D399]/20 dark:selection:text-[#6EE7B7]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      (function () {
+        var root = document.getElementById("root");
+        if (!root) return;
+        var shown = false;
+        function showFallback() {
+          if (shown || !root || root.childElementCount > 0) return;
+          shown = true;
+          root.innerHTML =
+            '<div dir="rtl" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#FBF9F5;color:#1C1917;font-family:system-ui,-apple-system,sans-serif">' +
+            '<div style="max-width:400px;width:100%;background:#FFFFFF;border:1px solid #E5DEC9;border-radius:16px;padding:24px;text-align:center">' +
+            '<h1 style="margin:0 0 10px;font-size:20px;font-weight:700;color:#14532D">مؤذن ومصحف المفسر الذكي</h1>' +
+            '<p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:#57534E">تعذر تحميل الواجهة على هذا الجهاز أو توجد ملفات قديمة مخزنة مؤقتاً. اضغط لإعادة التحميل.</p>' +
+            '<button id="noor-boot-recover-btn" type="button" style="width:100%;padding:12px 16px;border:0;border-radius:12px;background:#14532D;color:#FFFFFF;font-size:14px;font-weight:700;cursor:pointer">إعادة تحميل التطبيق</button>' +
+            "</div></div>";
+          var btn = document.getElementById("noor-boot-recover-btn");
+          if (btn) {
+            btn.onclick = function () {
+              try {
+                var tasks = [];
+                if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistrations) {
+                  tasks.push(
+                    navigator.serviceWorker.getRegistrations().then(function (regs) {
+                      return Promise.all(
+                        regs.map(function (r) {
+                          return r.unregister();
+                        })
+                      );
+                    })
+                  );
+                }
+                if ("caches" in window && window.caches && window.caches.keys) {
+                  tasks.push(
+                    window.caches.keys().then(function (keys) {
+                      return Promise.all(
+                        keys
+                          .filter(function (k) {
+                            return k.indexOf("workbox") !== -1 || k.indexOf("precache") !== -1;
+                          })
+                          .map(function (k) {
+                            return window.caches.delete(k);
+                          })
+                      );
+                    })
+                  );
+                }
+                if (tasks.length && window.Promise && Promise.all) {
+                  Promise.all(tasks).then(
+                    function () {
+                      window.location.reload();
+                    },
+                    function () {
+                      window.location.reload();
+                    }
+                  );
+                  return;
+                }
+              } catch (e) {}
+              window.location.reload();
+            };
+          }
+        }
+        window.addEventListener("error", function () {
+          setTimeout(showFallback, 900);
+        });
+        window.addEventListener("unhandledrejection", function () {
+          setTimeout(showFallback, 900);
+        });
+        setTimeout(showFallback, 4500);
+      })();
+    </script>
+  </body>
+</html>

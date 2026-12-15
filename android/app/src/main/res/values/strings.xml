@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">مؤذن ومصحف المفسر الذكي</string>
+    <string name="title_activity_main">مؤذن ومصحف المفسر الذكي</string>
+    <string name="package_name">com.almufassir.muadhin</string>
+    <string name="custom_url_scheme">com.almufassir.muadhin</string>
+</resources>
