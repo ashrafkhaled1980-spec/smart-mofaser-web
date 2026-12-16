@@ -555,29 +555,12 @@ function cleanTextForDeviceTts(raw: string): string {
     .trim();
 }
 
-function splitPreservingPunctuation(text: string, includeArabicQuestion: boolean): string[] {
-  const separator = includeArabicQuestion
-    ? /([.۔،؛:!?؟]+)\s+/
-    : /([.۔،؛:!?]+)\s+/;
-  const tokens = text.split(separator);
-  const parts: string[] = [];
-  for (let i = 0; i < tokens.length; i += 2) {
-    const body = tokens[i] || "";
-    const punct = tokens[i + 1] || "";
-    const combined = (body + punct).trim();
-    if (combined) {
-      parts.push(combined);
-    }
-  }
-  return parts;
-}
-
 function splitSpeechChunks(text: string, maxLen = 145): string[] {
   const cleaned = cleanTextForDeviceTts(text);
   if (!cleaned) return [];
   if (cleaned.length <= maxLen) return [cleaned];
 
-  const parts = splitPreservingPunctuation(cleaned, false);
+  const parts = cleaned.split(/(?<=[.۔،؛:!?])\s+/);
   const chunks: string[] = [];
   let buf = "";
 
@@ -893,7 +876,7 @@ function splitNeuralTtsChunks(text: string, maxLen = 900): string[] {
   if (!cleaned) return [];
   if (cleaned.length <= maxLen) return [cleaned];
 
-  const sentences = splitPreservingPunctuation(cleaned, true);
+  const sentences = cleaned.split(/(?<=[.۔،؛:!?؟])\s+/);
   const chunks: string[] = [];
   let buf = "";
 

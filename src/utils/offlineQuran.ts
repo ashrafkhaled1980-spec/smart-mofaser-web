@@ -46,69 +46,22 @@ export function normalizeUthmaniText(text: string): string {
     .trim();
 }
 
-const API_JSON_CACHE_NAME = "noor-quran-json-v1";
-
-async function readJsonFromCache<T>(url: string): Promise<T | null> {
-  if (typeof caches === "undefined") return null;
+async function fetchJsonStrict<T>(url: string, timeoutMs = 15000): Promise<T | null> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    let cached: Response | undefined;
-    try {
-      const jsonCache = await caches.open(API_JSON_CACHE_NAME);
-      cached = await jsonCache.match(url);
-    } catch {
-      cached = undefined;
+    const res = await fetch(url, { signal: controller?.signal });
+    if (!res.ok) return null;
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (ct && !ct.includes("json") && !ct.includes("javascript") && !ct.includes("text/plain")) {
+      return null;
     }
-    if (!cached) {
-      cached = await caches.match(url);
-    }
-    if (!cached) return null;
-    const text = await cached.text();
+    const text = await res.text();
     const trimmed = text.trim();
     if (!trimmed || trimmed.startsWith("<")) return null;
     return JSON.parse(trimmed) as T;
   } catch {
     return null;
-  }
-}
-
-async function fetchJsonStrict<T>(url: string, timeoutMs = 15000): Promise<T | null> {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return readJsonFromCache<T>(url);
-  }
-  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
-  try {
-    const res = await fetch(url, { signal: controller?.signal });
-    if (!res.ok) {
-      return await readJsonFromCache<T>(url);
-    }
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (ct && !ct.includes("json") && !ct.includes("javascript") && !ct.includes("text/plain")) {
-      return await readJsonFromCache<T>(url);
-    }
-    const text = await res.text();
-    const trimmed = text.trim();
-    if (!trimmed || trimmed.startsWith("<")) {
-      return await readJsonFromCache<T>(url);
-    }
-    const parsed = JSON.parse(trimmed) as T;
-    if (typeof caches !== "undefined") {
-      caches
-        .open(API_JSON_CACHE_NAME)
-        .then((cache) =>
-          cache.put(
-            url,
-            new Response(trimmed, {
-              status: 200,
-              headers: { "Content-Type": "application/json; charset=utf-8" },
-            })
-          )
-        )
-        .catch(() => {});
-    }
-    return parsed;
-  } catch {
-    return await readJsonFromCache<T>(url);
   } finally {
     if (timer !== null) window.clearTimeout(timer);
   }
@@ -468,58 +421,6 @@ export async function saveOfflinePage(pageData: MushafPageData): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-  } catch {
-    // Ignore storage quota or private browsing errors
-  }
-}
-
-export async function saveSurahPagesOffline(surah: SurahData): Promise<void> {
-  if (!surah || !Array.isArray(surah.ayahs) || surah.ayahs.length === 0) return;
-  try {
-    const pagesMap = new Map<number, MushafPageAyah[]>();
-    for (const ayah of surah.ayahs) {
-      if (!ayah.page || ayah.page < 1 || ayah.page > 604) continue;
-      let list = pagesMap.get(ayah.page);
-      if (!list) {
-        list = [];
-        pagesMap.set(ayah.page, list);
-      }
-      list.push({
-        ...ayah,
-        surahNumber: surah.number,
-        surahName: surah.name,
-        surahEnglishName: surah.englishName,
-        surahRevelationType: surah.revelationType,
-      });
-    }
-
-    const db = await openDb();
-    for (const [pageNumber, surahAyahs] of pagesMap.entries()) {
-      const existing = await getOfflinePage(pageNumber);
-      const mergedMap = new Map<number, MushafPageAyah>();
-      if (existing && Array.isArray(existing.ayahs)) {
-        for (const a of existing.ayahs) {
-          mergedMap.set(a.number, a);
-        }
-      }
-      for (const a of surahAyahs) {
-        const prev = mergedMap.get(a.number);
-        mergedMap.set(a.number, {
-          ...prev,
-          ...a,
-          tafsir: a.tafsir || prev?.tafsir || "",
-          tafsirWaseet: a.tafsirWaseet || prev?.tafsirWaseet || "",
-          translation: a.translation || prev?.translation || "",
-        });
-      }
-      const mergedAyahs = Array.from(mergedMap.values()).sort((a, b) => a.number - b.number);
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_PAGES, "readwrite");
-        tx.objectStore(STORE_PAGES).put({ pageNumber, ayahs: mergedAyahs });
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    }
   } catch {
     // Ignore storage quota or private browsing errors
   }
@@ -1575,11 +1476,7 @@ export async function resolvePlayableAyahAudio(
   if (typeof caches !== "undefined") {
     try {
       const cache = await caches.open(AUDIO_CACHE_NAME);
-      const cached =
-        (await cache.match(cacheKey)) ??
-        (await cache.match(directUrl)) ??
-        (await caches.match(cacheKey)) ??
-        (await caches.match(directUrl));
+      const cached = await cache.match(cacheKey);
       if (cached) {
         const blob = await cached.blob();
         const objectUrl = URL.createObjectURL(blob);
@@ -1724,7 +1621,6 @@ export async function clearQariAudio(qariId: string): Promise<void> {
       const cache = await caches.open(AUDIO_CACHE_NAME);
       for (const ayahNum of cachedSet) {
         await cache.delete(getAyahAudioProxyPath(qariId, ayahNum));
-        await cache.delete(getAyahAudioDirectUrl(qariId, ayahNum));
       }
     } catch {
       // ignore

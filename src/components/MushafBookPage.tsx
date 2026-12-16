@@ -360,8 +360,7 @@ export const MushafBookPage: React.FC<MushafBookPageProps> = ({
     };
     document.fonts?.ready?.then(bump);
     const container = pageContainerRef.current;
-    const ro =
-      container && typeof ResizeObserver !== "undefined" ? new ResizeObserver(bump) : null;
+    const ro = container ? new ResizeObserver(bump) : null;
     if (container && ro) ro.observe(container);
     window.addEventListener("resize", bump);
     window.addEventListener("orientationchange", bump);

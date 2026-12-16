@@ -5,11 +5,7 @@ import { Capacitor } from "@capacitor/core";
 // (or set VITE_SCHOLAR_API_URL in .env during build).
 export const SCHOLAR_RENDER_URL =
   ((import.meta.env?.VITE_SCHOLAR_API_URL as string | undefined) || "").trim() ||
-<<<<<<< HEAD
-  "https://smart-mofaser-web-ogjm.vercel.app/api/interpret";
-=======
   "https://YOUR-BACKEND-URL.onrender.com/api/interpret";
->>>>>>> 817620c (Stabilize Gradle SDK and repositories in build workflow)
 
 function resolveScholarEndpoint(): string {
   const isPlaceholder = SCHOLAR_RENDER_URL.includes("YOUR-BACKEND-URL.onrender.com");

@@ -13,12 +13,6 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-<<<<<<< HEAD
-        injectRegister: false,
-        includeManifestIcons: false,
-        base: '/smart-mofaser-web/',
-        scope: '/smart-mofaser-web/',
-=======
         injectRegister: 'script',
         base: '/smart-mofaser-web/',
         scope: '/smart-mofaser-web/',
@@ -40,7 +34,6 @@ export default defineConfig(() => {
           'audio/reminder-isha.mp3',
           'audio/reminder-salawat.mp3',
         ],
->>>>>>> 817620c (Stabilize Gradle SDK and repositories in build workflow)
         devOptions: {
           enabled: false,
         },
@@ -114,48 +107,6 @@ export default defineConfig(() => {
                 },
               },
             },
-            {
-              urlPattern: /^https:\/\/api\.alquran\.cloud\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'alquran-cloud-cache',
-                expiration: {
-                  maxEntries: 800,
-                  maxAgeSeconds: 60 * 60 * 24 * 90,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/api\.quran\.com\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'quran-com-api-cache',
-                expiration: {
-                  maxEntries: 700,
-                  maxAgeSeconds: 60 * 60 * 24 * 90,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/cdn\.islamic\.network\/quran\/audio\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'quran-audio-cdn-cache',
-                expiration: {
-                  maxEntries: 500,
-                  maxAgeSeconds: 60 * 60 * 24 * 180,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
           ],
         },
       }),
@@ -178,9 +129,6 @@ export default defineConfig(() => {
         },
       },
     ],
-    build: {
-      target: ['es2019', 'chrome75', 'safari13'],
-    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

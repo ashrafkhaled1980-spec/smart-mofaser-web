@@ -16,106 +16,12 @@ import { subscribeNativeCompass } from "../utils/widgetBridge";
 interface QiblaAdhkarViewProps {
   schedule: ComputedPrayerTimes;
   locationLabel: string;
-  latitude?: number;
-  longitude?: number;
   onOpenMosqueFinder: () => void;
-}
-
-function computeQuaternionCompassHeading(q: number[]): number | null {
-  if (!q || q.length < 4) return null;
-  const [x, y, z, w] = q;
-  if (![x, y, z, w].every((v) => typeof v === "number" && Number.isFinite(v))) {
-    return null;
-  }
-  const norm = Math.hypot(x, y, z, w);
-  if (norm < 1e-6) return null;
-  const qx = x / norm;
-  const qy = y / norm;
-  const qz = z / norm;
-  const qw = w / norm;
-
-  // Screen-referenced rotation matrix R (device screen -> world ENU):
-  // +Z_screen Up component = 1 - 2*(qx^2 + qy^2)
-  const screenUp = 1 - 2 * (qx * qx + qy * qy);
-  let fwdE: number;
-  let fwdN: number;
-  if (Math.abs(screenUp) < 0.58) {
-    // Upright posture: project out-of-back (-Z_screen) onto East/North horizontal plane
-    fwdE = -2 * (qx * qz + qw * qy);
-    fwdN = -2 * (qy * qz - qw * qx);
-  } else {
-    // Flat/gentle tilt: project screen top (+Y_screen) onto East/North horizontal plane
-    fwdE = 2 * (qx * qy - qw * qz);
-    fwdN = 1 - 2 * (qx * qx + qz * qz);
-  }
-  if (Math.hypot(fwdE, fwdN) < 0.15) return null;
-  return ((Math.atan2(fwdE, fwdN) * 180) / Math.PI + 360) % 360;
-}
-
-function computeW3CTiltCompensatedHeading(
-  alphaDeg: number,
-  betaDeg: number | null,
-  gammaDeg: number | null,
-  screenAngle: number
-): number | null {
-  if (!Number.isFinite(alphaDeg)) return null;
-  if (
-    typeof betaDeg !== "number" ||
-    !Number.isFinite(betaDeg) ||
-    typeof gammaDeg !== "number" ||
-    !Number.isFinite(gammaDeg)
-  ) {
-    return (360 - alphaDeg + screenAngle + 360) % 360;
-  }
-
-  const deg2rad = Math.PI / 180;
-  const a = alphaDeg * deg2rad;
-  const b = betaDeg * deg2rad;
-  const g = gammaDeg * deg2rad;
-
-  const cA = Math.cos(a);
-  const sA = Math.sin(a);
-  const cB = Math.cos(b);
-  const sB = Math.sin(b);
-  const cG = Math.cos(g);
-  const sG = Math.sin(g);
-
-  // W3C Z-X'-Y'' rotation matrix M = Rz(a) * Rx(b) * Ry(g) mapping device frame -> World ENU:
-  const screenUp = cB * cG;
-  let fwdE: number;
-  let fwdN: number;
-
-  if (Math.abs(screenUp) < 0.58) {
-    // Upright posture: forward azimuth is out the back of the device (-Z_dev)
-    fwdE = -(cA * sG + sA * sB * cG);
-    fwdN = -(sA * sG - cA * sB * cG);
-  } else {
-    // Flat / gently tilted: project active screen-top edge onto horizontal East/North
-    const normalizedScreen = ((Math.round(screenAngle / 90) * 90) % 360 + 360) % 360;
-    if (normalizedScreen === 90) {
-      fwdE = cA * cG - sA * sB * sG;
-      fwdN = sA * cG + cA * sB * sG;
-    } else if (normalizedScreen === 180) {
-      fwdE = sA * cB;
-      fwdN = -cA * cB;
-    } else if (normalizedScreen === 270) {
-      fwdE = -(cA * cG - sA * sB * sG);
-      fwdN = -(sA * cG + cA * sB * sG);
-    } else {
-      fwdE = -sA * cB;
-      fwdN = cA * cB;
-    }
-  }
-
-  if (Math.hypot(fwdE, fwdN) < 0.15) return null;
-  return ((Math.atan2(fwdE, fwdN) * 180) / Math.PI + 360) % 360;
 }
 
 export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
   schedule,
   locationLabel,
-  latitude,
-  longitude,
   onOpenMosqueFinder,
 }) => {
   const { lang, t } = useLanguage();
@@ -132,25 +38,7 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
   const hasAbsoluteRef = useRef<boolean>(false);
   const compassCleanupRef = useRef<(() => void) | null>(null);
   const calibrationTimerRef = useRef<number | null>(null);
-  const smoothedCompassRef = useRef<{ sin: number; cos: number } | null>(null);
   const [relativeQiblaRotation, setRelativeQiblaRotation] = useState<number>(schedule.qiblaAngle);
-
-  const pushSmoothedHeading = useCallback((rawHeading: number, alpha = 0.28) => {
-    const rad = (rawHeading * Math.PI) / 180;
-    const s = Math.sin(rad);
-    const c = Math.cos(rad);
-    const prev = smoothedCompassRef.current;
-    if (!prev) {
-      smoothedCompassRef.current = { sin: s, cos: c };
-      setDeviceHeading(((rawHeading % 360) + 360) % 360);
-      return;
-    }
-    const nextSin = (1 - alpha) * prev.sin + alpha * s;
-    const nextCos = (1 - alpha) * prev.cos + alpha * c;
-    smoothedCompassRef.current = { sin: nextSin, cos: nextCos };
-    const filtered = ((Math.atan2(nextSin, nextCos) * 180) / Math.PI + 360) % 360;
-    setDeviceHeading(filtered);
-  }, []);
 
   // Adhkar state
   const [dhikrCategory, setDhikrCategory] = useState<DhikrItem["category"]>("morning");
@@ -169,23 +57,15 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
   const [tasbihTarget, setTasbihTarget] = useState<number>(33);
   const [tasbihCount, setTasbihCount] = useState<number>(0);
   const [tasbihTotal, setTasbihTotal] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem("noor_tasbih_total");
-      return saved ? Number(saved) || 0 : 0;
-    } catch {
-      return 0;
-    }
+    const saved = localStorage.getItem("noor_tasbih_total");
+    return saved ? Number(saved) || 0 : 0;
   });
 
   // Asma search
   const [asmaQuery, setAsmaQuery] = useState("");
 
   useEffect(() => {
-    try {
-      localStorage.setItem("noor_tasbih_total", String(tasbihTotal));
-    } catch {
-      // ignore storage errors
-    }
+    localStorage.setItem("noor_tasbih_total", String(tasbihTotal));
   }, [tasbihTotal]);
 
   const attachWebCompassListeners = useCallback(() => {
@@ -195,18 +75,14 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
     if (typeof window === "undefined") return () => {};
 
     hasAbsoluteRef.current = false;
-    smoothedCompassRef.current = null;
     let receivedValidSample = false;
     let receivedRelativeOnly = false;
     setSensorState("checking");
 
-    const getScreenAngle = () => {
-      if (typeof window.screen?.orientation?.angle === "number") {
-        return window.screen.orientation.angle;
-      }
-      const legacyOrientation = (window as unknown as { orientation?: number }).orientation;
-      return typeof legacyOrientation === "number" ? legacyOrientation : 0;
-    };
+    const getScreenAngle = () =>
+      typeof window.screen?.orientation?.angle === "number"
+        ? window.screen.orientation.angle
+        : 0;
 
     let absSensor: { stop?: () => void } | null = null;
     try {
@@ -227,13 +103,16 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
       if (AbsCtor) {
         const sensor = new AbsCtor({ frequency: 25, referenceFrame: "screen" });
         sensor.addEventListener("reading", () => {
-          const heading = sensor.quaternion
-            ? computeQuaternionCompassHeading(sensor.quaternion)
-            : null;
-          if (heading === null) return;
+          const q = sensor.quaternion;
+          if (!q || q.length < 4) return;
+          const [x, y, z, w] = q;
+          const sinyCosp = 2 * (w * z + x * y);
+          const cosyCosp = 1 - 2 * (y * y + z * z);
+          const yawRad = Math.atan2(sinyCosp, cosyCosp);
+          const heading = (360 - ((yawRad * 180) / Math.PI) + 360) % 360;
           hasAbsoluteRef.current = true;
           receivedValidSample = true;
-          pushSmoothedHeading(heading, 0.25);
+          setDeviceHeading(heading);
           setCompassAccuracy("high");
           setSensorState("live");
           setCompassStatus("");
@@ -272,34 +151,18 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
         }
       } else if (isAbsoluteEvent || ev.absolute === true) {
         if (typeof ev.alpha === "number" && !Number.isNaN(ev.alpha)) {
-          const computed = computeW3CTiltCompensatedHeading(
-            ev.alpha,
-            ev.beta,
-            ev.gamma,
-            screenOffset
-          );
-          if (computed !== null) {
-            hasAbsoluteRef.current = true;
-            isTrueNorth = true;
-            nextHeading = computed;
-          }
+          hasAbsoluteRef.current = true;
+          isTrueNorth = true;
+          nextHeading = (360 - ev.alpha + screenOffset) % 360;
         }
       } else if (!hasAbsoluteRef.current && typeof ev.alpha === "number" && !Number.isNaN(ev.alpha)) {
-        const computed = computeW3CTiltCompensatedHeading(
-          ev.alpha,
-          ev.beta,
-          ev.gamma,
-          screenOffset
-        );
-        if (computed !== null) {
-          nextHeading = computed;
-          receivedRelativeOnly = true;
-        }
+        nextHeading = (360 - ev.alpha + screenOffset) % 360;
+        receivedRelativeOnly = true;
       }
 
       if (nextHeading !== null && (isTrueNorth || !hasAbsoluteRef.current)) {
         receivedValidSample = true;
-        pushSmoothedHeading(nextHeading, isTrueNorth ? 0.28 : 0.22);
+        setDeviceHeading(nextHeading);
         setSensorState("live");
         if (isTrueNorth) {
           setCompassStatus("");
@@ -350,12 +213,11 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
     };
     compassCleanupRef.current = cleanup;
     return cleanup;
-  }, [pushSmoothedHeading, t]);
+  }, [t]);
 
   const attachCompassListeners = useCallback(() => {
     compassCleanupRef.current?.();
     compassCleanupRef.current = null;
-    smoothedCompassRef.current = null;
 
     if (Capacitor.isNativePlatform()) {
       setSensorState("checking");
@@ -363,10 +225,7 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
       const stopNative = subscribeNativeCompass(
         ({ heading, accuracy }) => {
           receivedNativeSample = true;
-          // Native plugin already applies circular low-pass smoothing at sensor rate;
-          // apply directly to prevent double-smoothing lag during turns.
-          const normalizedHeading = ((heading % 360) + 360) % 360;
-          setDeviceHeading(normalizedHeading);
+          setDeviceHeading(heading);
           setCompassAccuracy(
             accuracy >= 3 ? "high" : accuracy === 2 ? "medium" : "low"
           );
@@ -377,8 +236,7 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
           if (!receivedNativeSample) {
             attachWebCompassListeners();
           }
-        },
-        { latitude, longitude }
+        }
       );
 
       const fallbackTimer = window.setTimeout(() => {
@@ -386,7 +244,7 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
           stopNative();
           attachWebCompassListeners();
         }
-      }, 3500);
+      }, 1500);
 
       const cleanup = () => {
         window.clearTimeout(fallbackTimer);
@@ -397,7 +255,7 @@ export const QiblaAdhkarView: React.FC<QiblaAdhkarViewProps> = ({
     }
 
     return attachWebCompassListeners();
-  }, [attachWebCompassListeners, latitude, longitude, pushSmoothedHeading]);
+  }, [attachWebCompassListeners]);
 
   useEffect(() => {
     if (activeTab !== "qibla") {

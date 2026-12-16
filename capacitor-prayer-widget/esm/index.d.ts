@@ -42,10 +42,7 @@ export interface PrayerWidgetPlugin {
   setImmersiveFullscreen(data: {
     fullscreen: boolean;
   }): Promise<{ active: boolean }>;
-  startCompass(options?: {
-    latitude?: number;
-    longitude?: number;
-  }): Promise<{ supported: boolean }>;
+  startCompass(): Promise<{ supported: boolean }>;
   stopCompass(): Promise<void>;
   playAdhanNative(data: {
     muezzinId: "makkah" | "madinah" | "egypt";

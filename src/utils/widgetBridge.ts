@@ -246,8 +246,7 @@ export interface NativeCompassSample {
 
 export function subscribeNativeCompass(
   onSample: (sample: NativeCompassSample) => void,
-  onUnsupported: () => void,
-  coords?: { latitude?: number; longitude?: number }
+  onUnsupported: () => void
 ): () => void {
   if (!Capacitor.isNativePlatform()) {
     onUnsupported();
@@ -271,16 +270,7 @@ export function subscribeNativeCompass(
     })
     .catch(() => {});
 
-  const startArgs =
-    coords &&
-    typeof coords.latitude === "number" &&
-    Number.isFinite(coords.latitude) &&
-    typeof coords.longitude === "number" &&
-    Number.isFinite(coords.longitude)
-      ? { latitude: coords.latitude, longitude: coords.longitude }
-      : undefined;
-
-  void PrayerWidget.startCompass(startArgs)
+  void PrayerWidget.startCompass()
     .then(({ supported }) => {
       if (!disposed && !supported) {
         onUnsupported();

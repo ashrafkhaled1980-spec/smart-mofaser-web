@@ -2791,25 +2791,15 @@ out center tags 180;`;
 
   // 5. Serve Vite middleware in dev, or dist/ in production
   if (process.env.NODE_ENV !== "production") {
-    app.get(
-      ["/dev-sw.js", "/sw.js", "/smart-mofaser-web/dev-sw.js", "/smart-mofaser-web/sw.js"],
-      (_req: Request, res: Response) => {
-        res.setHeader("Content-Type", "application/javascript");
-        res.setHeader("Cache-Control", "no-store");
-        res.send(
-          "self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', () => { self.registration.unregister(); });\n"
-        );
-      }
-    );
+    app.get(["/dev-sw.js", "/sw.js"], (_req: Request, res: Response) => {
+      res.setHeader("Content-Type", "application/javascript");
+      res.setHeader("Cache-Control", "no-store");
+      res.send(
+        "self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', () => { self.registration.unregister(); });\n"
+      );
+    });
     app.use((req: Request, res: Response, next) => {
-      if (
-        req.method === "GET" &&
-        (req.path === "/" ||
-          req.path === "/index.html" ||
-          req.path === "/smart-mofaser-web" ||
-          req.path === "/smart-mofaser-web/" ||
-          req.path === "/smart-mofaser-web/index.html")
-      ) {
+      if (req.method === "GET" && (req.path === "/" || req.path === "/index.html")) {
         res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       }
       next();
@@ -2827,31 +2817,8 @@ out center tags 180;`;
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, "dist");
-    const staticMiddleware = express.static(distPath, {
-      setHeaders: (res, filePath) => {
-        if (
-          filePath.endsWith(".html") ||
-          filePath.endsWith("sw.js") ||
-          filePath.endsWith("manifest.webmanifest")
-        ) {
-          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-        }
-      },
-    });
-    app.use("/smart-mofaser-web", staticMiddleware);
-    app.use(staticMiddleware);
-    app.get("/{*path}", (req: Request, res: Response) => {
-      if (
-        /\.(?:js|mjs|css|map|json|webmanifest|woff2?|ttf|eot|svg|png|jpe?g|webp|ico|mp3|wav|ogg)$/i.test(
-          req.path
-        ) ||
-        req.path.startsWith("/assets/") ||
-        req.path.startsWith("/smart-mofaser-web/assets/")
-      ) {
-        res.status(404).end();
-        return;
-      }
-      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    app.use(express.static(distPath));
+    app.get("/{*path}", (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
