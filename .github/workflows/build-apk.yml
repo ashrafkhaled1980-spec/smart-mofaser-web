@@ -1,0 +1,125 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Configure Android SDK environment
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$SDK_DIR/build-tools/34.0.0" >> "$GITHUB_PATH"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Install and setup Capacitor Android
+        run: |
+          npm install @capacitor/core @capacitor/cli @capacitor/android --no-save --legacy-peer-deps
+          if [ ! -f "capacitor.config.ts" ] && [ ! -f "capacitor.config.json" ]; then
+            npx cap init "Smart Mufaser" "com.almufassir.muadhin" --web-dir=dist
+          fi
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Generate Android icons
+        run: |
+          if [ -f "assets/icon.png" ] || [ -f "resources/icon.png" ]; then
+            npx @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' || true
+          fi
+
+      - name: Ensure Android permissions
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          with open(p, "r", encoding="utf-8") as f:
+              content = f.read()
+          perms = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION"
+          ]
+          for perm in perms:
+              tag = f"<uses-permission android:name=\"{perm}\" />"
+              if perm not in content:
+                  content = content.replace("<application", f"{tag}\n    <application", 1)
+          with open(p, "w", encoding="utf-8") as f:
+              f.write(content)
+          '
+          fi
+
+      - name: Set targetSdkVersion 36
+        run: |
+          APP_BUILD="android/app/build.gradle"
+          if [ -f "$APP_BUILD" ]; then
+            sed -i 's/targetSdkVersion 35/targetSdkVersion 36/g' "$APP_BUILD"
+            sed -i 's/targetSdk 35/targetSdk 36/g' "$APP_BUILD"
+            grep -n "targetSdkVersion" "$APP_BUILD" || true
+          fi
+
+      - name: Stabilize Gradle SDK and repositories
+        run: |
+          node -e '
+          const fs = require("fs");
+          if (fs.existsSync("android/app/build.gradle")) {
+            let g = fs.readFileSync("android/app/build.gradle", "utf8");
+            g = g.replace(/rootProject\.ext\.minSdkVersion/g, "24");
+            g = g.replace(/rootProject\.ext\.targetSdkVersion/g, "36");
+            g = g.replace(/rootProject\.ext\.compileSdkVersion/g, "36");
+            g = g.replace(/rootProject\.ext\.androidxCoordinatorLayoutVersion/g, "\"1.2.0\"");
+            g = g.replace(/rootProject\.ext\.coreSplashScreenVersion/g, "\"1.0.1\"");
+            if (!/compileSdk\s+\d+/.test(g)) g = g.replace(/android\s*\{/, "android {\n    compileSdk 36");
+            fs.writeFileSync("android/app/build.gradle", g);
+          }
+          if (fs.existsSync("android/settings.gradle")) {
+            let s = fs.readFileSync("android/settings.gradle", "utf8");
+            s = s.replace(/RepositoriesMode\.FAIL_ON_PROJECT_REPOS/g, "RepositoriesMode.PREFER_PROJECT");
+            if (/dependencyResolutionManagement\s*\{/.test(s) && !s.includes("google()")) {
+              s = s.replace(/repositories\s*\{/, "repositories {\n        google()\n        mavenCentral()");
+            }
+            fs.writeFileSync("android/settings.gradle", s);
+          }
+          '
+      - name: Build Release AAB
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease
+          
+      - name: Upload Release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab

@@ -13,10 +13,34 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+<<<<<<< HEAD
         injectRegister: false,
         includeManifestIcons: false,
         base: '/smart-mofaser-web/',
         scope: '/smart-mofaser-web/',
+=======
+        injectRegister: 'script',
+        base: '/smart-mofaser-web/',
+        scope: '/smart-mofaser-web/',
+        includeAssets: [
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'fonts/UthmanicHafs1Ver18.woff2',
+          'audio/adhan-makkah.mp3',
+          'audio/adhan-madinah.mp3',
+          'audio/adhan-egypt.mp3',
+          'audio/reminder-fajr.mp3',
+          'audio/reminder-sunrise.mp3',
+          'audio/reminder-dhuhr.mp3',
+          'audio/reminder-asr.mp3',
+          'audio/reminder-maghrib.mp3',
+          'audio/reminder-isha.mp3',
+          'audio/reminder-salawat.mp3',
+        ],
+>>>>>>> 817620c (Stabilize Gradle SDK and repositories in build workflow)
         devOptions: {
           enabled: false,
         },

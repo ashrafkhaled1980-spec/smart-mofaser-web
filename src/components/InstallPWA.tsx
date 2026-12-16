@@ -1,11 +1,15 @@
 import { useState, useEffect } from 'react';
+<<<<<<< HEAD
 import { Capacitor } from '@capacitor/core';
+=======
+>>>>>>> 817620c (Stabilize Gradle SDK and repositories in build workflow)
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+<<<<<<< HEAD
 function resolveApkDownloadUrl(): string | null {
   const configured = import.meta.env.VITE_APK_DOWNLOAD_URL?.trim();
   if (configured) {
@@ -38,6 +42,14 @@ export function InstallPWA() {
       return;
     }
 
+=======
+export function InstallPWA() {
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState(false);
+  const [showManualInstructions, setShowManualInstructions] = useState(false);
+
+  useEffect(() => {
+>>>>>>> 817620c (Stabilize Gradle SDK and repositories in build workflow)
     const handler = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
@@ -92,6 +104,7 @@ export function InstallPWA() {
           </button>
         )}
 
+<<<<<<< HEAD
         {apkDownloadUrl ? (
           <a
             href={apkDownloadUrl}
@@ -127,10 +140,34 @@ export function InstallPWA() {
             onClick={() => setShowManualInstructions(false)}
             className="mt-3 text-xs font-semibold text-amber-600 underline"
           >
+=======
+  return (
+    <div className="flex flex-col items-center gap-2 p-4">
+      <button
+        onClick={handleInstallClick}
+        className="rounded-lg bg-emerald-600 px-6 py-3 font-bold text-white shadow-md transition hover:bg-emerald-700"
+      >
+        📲 تثبيت التطبيق
+      </button>
+
+      {showManualInstructions && (
+        <div className="mt-2 max-w-sm rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <p className="mb-2 font-bold">للتثبيت يدوياً:</p>
+          <p>
+            اضغط على أيقونة القائمة (⋮) في أعلى متصفح كروم، ثم اختر{' '}
+            <strong>“تثبيت التطبيق”</strong> أو{' '}
+            <strong>“إضافة إلى الشاشة الرئيسية”</strong>.
+          </p>
+          <button
+            onClick={() => setShowManualInstructions(false)}
+            className="mt-3 text-xs font-semibold text-amber-600 underline"
+          >
+>>>>>>> 817620c (Stabilize Gradle SDK and repositories in build workflow)
             إغلاق التعليمات
           </button>
         </div>
       )}
+<<<<<<< HEAD
 
       {showApkInstructions && !apkDownloadUrl && (
         <div className="mt-2 max-w-sm rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
@@ -148,6 +185,8 @@ export function InstallPWA() {
           </button>
         </div>
       )}
+=======
+>>>>>>> 817620c (Stabilize Gradle SDK and repositories in build workflow)
     </div>
   );
 }
