@@ -122,7 +122,7 @@ jobs:
           fi
           KEYSTORE_TMP="$RUNNER_TEMP/release-keystore.jks"
           printf "%s" "$ANDROID_KEYSTORE_BASE64" | tr -d "
-          " | base64 -d > "$KEYSTORE_TMP"
+          " | base64 -d > "$KEYSTORE_TMP"       
           export ANDROID_KEYSTORE_PATH="$KEYSTORE_TMP"
           cd android
           chmod +x gradlew
@@ -130,5 +130,8 @@ jobs:
       - name: Upload Release AAB
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-aab
-          path: android/app/build/outputs/bundle/release/app-release.aab
+         path: android/app/build/outputs/apk/release/*.apk
+          
+         
+      
+          
