@@ -42,9 +42,8 @@ import {
 import {
   SALAWAT_PHRASE_AR,
   getReminderPhraseForPrayer,
-  playPrePrayerReminderVoice,
   playRealAdhan,
-  playSalawatReminderVoice,
+  speakScheduledNotificationTts,
   stopActiveAudio,
   subscribeAdhanPlayback,
 } from "../utils/audioEngine";
@@ -172,9 +171,13 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   const [placeDropdownOpen, setPlaceDropdownOpen] = useState(false);
   const [quickDropdownOpen, setQuickDropdownOpen] = useState(false);
   const [quickPickerOpenOverride, setQuickPickerOpenOverride] = useState<boolean | null>(null);
-  const [hintDismissed, setHintDismissed] = useState<boolean>(
-    () => localStorage.getItem("noor_hide_quick_city_hint") === "1"
-  );
+  const [hintDismissed, setHintDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("noor_hide_quick_city_hint") === "1";
+    } catch {
+      return false;
+    }
+  });
   const quickSearchInputRef = useRef<HTMLInputElement | null>(null);
   const quickSearchWrapperRef = useRef<HTMLDivElement | null>(null);
   const placeSearchWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -276,7 +279,11 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   };
 
   const handleDismissQuickPicker = () => {
-    localStorage.setItem("noor_hide_quick_city_hint", "1");
+    try {
+      localStorage.setItem("noor_hide_quick_city_hint", "1");
+    } catch {
+      // ignore storage restrictions
+    }
     setHintDismissed(true);
     setQuickPickerOpenOverride(false);
     setQuickDropdownOpen(false);
@@ -349,9 +356,14 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   const handleTestReminderAlert = async () => {
     setTestingReminder(true);
     try {
-      await playPrePrayerReminderVoice(nextPrayerKey);
-      const phrase = getReminderPhraseForPrayer(nextPrayerKey);
       const mins = reminderOffsetMin > 0 ? reminderOffsetMin : 10;
+      await speakScheduledNotificationTts({
+        type: "pre_reminder",
+        prayerKey: nextPrayerKey,
+        offsetMin: mins,
+        lang,
+      });
+      const phrase = getReminderPhraseForPrayer(nextPrayerKey);
 
       if (getNotificationPermissionState() === "granted") {
         void showMobilePrayerNotification(
@@ -371,7 +383,10 @@ export const MuadhinView: React.FC<MuadhinViewProps> = ({
   const handleTestSalawatAlert = async () => {
     setTestingSalawat(true);
     try {
-      await playSalawatReminderVoice();
+      await speakScheduledNotificationTts({
+        type: "salawat",
+        lang,
+      });
 
       if (getNotificationPermissionState() === "granted") {
         void showMobilePrayerNotification(

@@ -1,4 +1,4 @@
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import {
   LocalNotifications,
   type Channel,
@@ -36,17 +36,35 @@ export interface NativePrayerScheduleConfig {
   requestPermissionIfNeeded?: boolean;
 }
 
+export type ScheduledNotificationType = "adhan" | "pre_reminder" | "salawat" | "custom";
+
+export interface ScheduledNotificationEvent {
+  id?: number;
+  type: ScheduledNotificationType;
+  prayerKey?: PrayerKey;
+  offsetMin?: number;
+  muezzinId?: AdhanMuezzinId;
+  lang?: AppLanguage;
+  ttsText?: string;
+  title?: string;
+  body?: string;
+  scheduledAtMs?: number;
+}
+
 const CHANNEL_ADHAN_MAKKAH = "adhan_makkah_v2";
 const CHANNEL_ADHAN_MADINAH = "adhan_madinah_v2";
 const CHANNEL_ADHAN_EGYPT = "adhan_egypt_v2";
-const LEGACY_ADHAN_CHANNEL_IDS = [
+const CHANNEL_SALAWAT = "salawat_reminder_v2";
+const CHANNEL_GENERAL_ALERT = "general_prayer_alert_v1";
+const CHANNEL_SILENT_BANNER = "silent_banner_v1";
+
+const LEGACY_CHANNEL_IDS = [
   "adhan_makkah_v1",
   "adhan_madinah_v1",
   "adhan_egypt_v1",
+  "prayer_prereminder_v1",
+  "salawat_reminder_v1",
 ];
-const CHANNEL_PRE_REMINDER = "prayer_prereminder_v1";
-const CHANNEL_SALAWAT = "salawat_reminder_v1";
-const CHANNEL_SILENT_BANNER = "silent_banner_v1";
 
 const FARD_PRAYERS: PrayerKey[] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
 const REMINDER_PRAYERS: PrayerKey[] = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
@@ -74,6 +92,16 @@ function getMuezzinChannelConfig(muezzinId: AdhanMuezzinId): {
   return { channelId: CHANNEL_ADHAN_MAKKAH, sound: "adhan_makkah.mp3" };
 }
 
+function getPreReminderChannelConfig(prayerKey: PrayerKey): {
+  channelId: string;
+  sound: string;
+} {
+  return {
+    channelId: `prayer_prereminder_${prayerKey}_v2`,
+    sound: `reminder_${prayerKey}.mp3`,
+  };
+}
+
 async function ensureNativeChannels(): Promise<void> {
   if (!Capacitor.isNativePlatform() || nativeChannelsReady) return;
   if (Capacitor.getPlatform() !== "android") {
@@ -81,13 +109,27 @@ async function ensureNativeChannels(): Promise<void> {
     return;
   }
 
-  for (const oldId of LEGACY_ADHAN_CHANNEL_IDS) {
+  for (const oldId of LEGACY_CHANNEL_IDS) {
     try {
       await LocalNotifications.deleteChannel({ id: oldId });
     } catch {
       // Ignore if legacy channel does not exist
     }
   }
+
+  const reminderChannels: Channel[] = REMINDER_PRAYERS.map((prayerKey) => {
+    const cfg = getPreReminderChannelConfig(prayerKey);
+    const labelAr = PRAYER_LABELS_AR[prayerKey];
+    return {
+      id: cfg.channelId,
+      name: `التنبيه قبل ${labelAr}`,
+      description: `تنبيه منطوق قبل وقت ${labelAr}`,
+      sound: cfg.sound,
+      importance: 4,
+      visibility: 1,
+      vibration: true,
+    };
+  });
 
   const channels: Channel[] = [
     {
@@ -117,26 +159,28 @@ async function ensureNativeChannels(): Promise<void> {
       visibility: 1,
       vibration: true,
     },
+    ...reminderChannels,
     {
-      id: CHANNEL_PRE_REMINDER,
-      name: "التنبيه قبل الأذان",
-      description: "إشعارات التذكير المسبق قبل دخول وقت الصلاة",
+      id: CHANNEL_SALAWAT,
+      name: "تنبيه الصلاة على النبي ﷺ",
+      description: "التذكير الدوري بالصلاة على النبي محمد ﷺ",
+      sound: "reminder_salawat.mp3",
       importance: 4,
       visibility: 1,
       vibration: true,
     },
     {
-      id: CHANNEL_SALAWAT,
-      name: "تنبيه الصلاة على النبي ﷺ",
-      description: "التذكير الدوري بالصلاة على النبي محمد ﷺ",
-      importance: 3,
+      id: CHANNEL_GENERAL_ALERT,
+      name: "تنبيهات التطبيق العامة",
+      description: "إشعارات التأكيد والتنبيهات العامة",
+      importance: 4,
       visibility: 1,
       vibration: true,
     },
     {
       id: CHANNEL_SILENT_BANNER,
       name: "معاينة الإشعارات",
-      description: "عرض إشعار بصري صامت أثناء تجربة الصوت المنطوق",
+      description: "عرض إشعار بصري صامت أثناء تشغيل الصوت داخل التطبيق",
       importance: 2,
       visibility: 1,
       vibration: false,
@@ -227,11 +271,24 @@ export async function requestNotificationPermission(
   }
 }
 
+export async function removeNativeDeliveredNotification(id: number | undefined): Promise<void> {
+  if (!Capacitor.isNativePlatform() || typeof id !== "number" || !Number.isFinite(id)) {
+    return;
+  }
+  try {
+    await LocalNotifications.removeDeliveredNotificationsById({
+      ids: [id],
+    });
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
 export async function showMobilePrayerNotification(
   title: string,
   body: string,
   tag?: string,
-  optionsArg?: { silent?: boolean }
+  optionsArg?: { silent?: boolean; prayerKey?: PrayerKey; onClick?: () => void }
 ): Promise<boolean> {
   const isSilent = optionsArg?.silent === true;
   if (Capacitor.isNativePlatform()) {
@@ -243,20 +300,30 @@ export async function showMobilePrayerNotification(
       }
       await ensureNativeChannels();
       const id = 900000 + (Math.floor(Date.now() / 100) % 90000);
+      const reminderChannel = optionsArg?.prayerKey
+        ? getPreReminderChannelConfig(optionsArg.prayerKey)
+        : null;
       await LocalNotifications.schedule({
         notifications: [
           {
             id,
             title,
             body,
-            channelId: isSilent ? CHANNEL_SILENT_BANNER : CHANNEL_PRE_REMINDER,
+            channelId: isSilent
+              ? CHANNEL_SILENT_BANNER
+              : reminderChannel?.channelId ?? CHANNEL_GENERAL_ALERT,
+            ...( !isSilent && reminderChannel ? { sound: reminderChannel.sound } : {} ),
             schedule: {
               at: new Date(Date.now() + 200),
               allowWhileIdle: true,
             },
             foreground: true,
             autoCancel: true,
-            extra: tag ? { tag } : undefined,
+            extra: {
+              ...(tag ? { tag } : {}),
+              immediateBanner: true,
+              silent: isSilent,
+            },
           },
         ],
       });
@@ -306,7 +373,17 @@ export async function showMobilePrayerNotification(
   }
 
   try {
-    new Notification(title, options);
+    const notif = new Notification(title, options);
+    if (optionsArg?.onClick) {
+      notif.onclick = () => {
+        try {
+          window.focus();
+        } catch {
+          // ignore
+        }
+        optionsArg.onClick?.();
+      };
+    }
     return true;
   } catch {
     return false;
@@ -410,11 +487,13 @@ export async function scheduleNativePrayerNotifications(
             type: "adhan",
             prayerKey,
             muezzinId: config.muezzinId,
+            lang: config.lang,
+            scheduledAtMs: atDate.getTime(),
           },
         });
       });
 
-      // 2. Pre-prayer advance reminder notifications according to selected offset minutes
+      // 2. Pre-prayer advance reminder notifications with dedicated spoken channel sound & TTS metadata
       if (config.reminderOffsetMin > 0) {
         REMINDER_PRAYERS.forEach((prayerKey, idx) => {
           if (!config.prayerReminderAlerts[prayerKey]) return;
@@ -439,12 +518,14 @@ export async function scheduleNativePrayerNotifications(
             : prayerKey === "sunrise"
             ? `يتبقى ${config.reminderOffsetMin} دقيقة على وقت الشروق`
             : `يتبقى ${config.reminderOffsetMin} دقيقة على موعد الأذان`;
+          const reminderChannel = getPreReminderChannelConfig(prayerKey);
 
           notifications.push({
             id: 200000 + dayOffset * 100 + idx,
             title,
             body,
-            channelId: CHANNEL_PRE_REMINDER,
+            channelId: reminderChannel.channelId,
+            sound: reminderChannel.sound,
             schedule: {
               at: reminderDate,
               allowWhileIdle: true,
@@ -456,6 +537,9 @@ export async function scheduleNativePrayerNotifications(
               type: "pre_reminder",
               prayerKey,
               offsetMin: config.reminderOffsetMin,
+              lang: config.lang,
+              ttsText: title,
+              scheduledAtMs: reminderDate.getTime(),
             },
           });
         });
@@ -468,13 +552,15 @@ export async function scheduleNativePrayerNotifications(
       const occurrences = Math.min(12, Math.floor(48 / intervalHours));
       for (let i = 1; i <= occurrences; i++) {
         const atDate = new Date(nowMs + i * intervalHours * 3600_000);
+        const title = isEn ? "Salawat Reminder" : "اللهم صلِّ وسلم وبارك على نبينا محمد";
         notifications.push({
           id: 300000 + i,
-          title: isEn ? "Salawat Reminder" : "اللهم صلِّ وسلم وبارك على نبينا محمد",
+          title,
           body: isEn
             ? "O Allah, send peace and blessings upon our Prophet Muhammad ﷺ"
             : "تذكير بالصلاة على النبي ﷺ",
           channelId: CHANNEL_SALAWAT,
+          sound: "reminder_salawat.mp3",
           schedule: {
             at: atDate,
             allowWhileIdle: true,
@@ -484,6 +570,9 @@ export async function scheduleNativePrayerNotifications(
           autoCancel: true,
           extra: {
             type: "salawat",
+            lang: config.lang,
+            ttsText: "اللَّهُمَّ صَلِّ وَسَلِّمْ وَبَارِكْ عَلَى نَبِيِّنَا مُحَمَّدٍ",
+            scheduledAtMs: atDate.getTime(),
           },
         });
       }
@@ -498,3 +587,163 @@ export async function scheduleNativePrayerNotifications(
     return { scheduled: 0, permission: cachedNativePermState };
   }
 }
+
+const VALID_PRAYER_KEYS = new Set<PrayerKey>([
+  "fajr",
+  "sunrise",
+  "dhuhr",
+  "asr",
+  "maghrib",
+  "isha",
+]);
+
+function inferScheduledTypeFromId(id: number | undefined): ScheduledNotificationType {
+  if (typeof id !== "number" || !Number.isFinite(id)) return "custom";
+  if (id >= 100000 && id < 200000) return "adhan";
+  if (id >= 200000 && id < 300000) return "pre_reminder";
+  if (id >= 300000 && id < 400000) return "salawat";
+  return "custom";
+}
+
+function inferPrayerKeyFromId(
+  id: number | undefined,
+  type: ScheduledNotificationType
+): PrayerKey | undefined {
+  if (typeof id !== "number" || !Number.isFinite(id)) return undefined;
+  const idx = id % 100;
+  if (type === "adhan") return FARD_PRAYERS[idx];
+  if (type === "pre_reminder") return REMINDER_PRAYERS[idx];
+  return undefined;
+}
+
+function parseScheduledNotificationSchema(
+  notification: LocalNotificationSchema | undefined
+): ScheduledNotificationEvent | null {
+  if (!notification) return null;
+
+  let rawExtra: Record<string, unknown> = {};
+  if (typeof notification.extra === "string") {
+    try {
+      rawExtra = JSON.parse(notification.extra) as Record<string, unknown>;
+    } catch {
+      rawExtra = {};
+    }
+  } else if (notification.extra && typeof notification.extra === "object") {
+    rawExtra = notification.extra as Record<string, unknown>;
+  }
+
+  // Ignore immediate silent/preview banners created while already playing in-app audio
+  if (rawExtra.immediateBanner === true) {
+    return null;
+  }
+
+  const id = typeof notification.id === "number" ? notification.id : undefined;
+  const rawType = typeof rawExtra.type === "string" ? rawExtra.type : undefined;
+  const type: ScheduledNotificationType =
+    rawType === "adhan" || rawType === "pre_reminder" || rawType === "salawat" || rawType === "custom"
+      ? rawType
+      : inferScheduledTypeFromId(id);
+
+  const rawPrayer = typeof rawExtra.prayerKey === "string" ? (rawExtra.prayerKey as PrayerKey) : undefined;
+  const prayerKey =
+    rawPrayer && VALID_PRAYER_KEYS.has(rawPrayer)
+      ? rawPrayer
+      : inferPrayerKeyFromId(id, type);
+
+  const offsetMin =
+    typeof rawExtra.offsetMin === "number" && Number.isFinite(rawExtra.offsetMin)
+      ? rawExtra.offsetMin
+      : undefined;
+
+  const rawMuezzin = rawExtra.muezzinId;
+  const muezzinId: AdhanMuezzinId | undefined =
+    rawMuezzin === "makkah" || rawMuezzin === "madinah" || rawMuezzin === "egypt"
+      ? rawMuezzin
+      : undefined;
+
+  const lang: AppLanguage | undefined =
+    rawExtra.lang === "en" || rawExtra.lang === "ar" ? rawExtra.lang : undefined;
+
+  const ttsText =
+    typeof rawExtra.ttsText === "string" && rawExtra.ttsText.trim()
+      ? rawExtra.ttsText.trim()
+      : typeof notification.title === "string" && notification.title.trim()
+      ? notification.title.trim()
+      : undefined;
+
+  const scheduledAtMs =
+    typeof rawExtra.scheduledAtMs === "number" && Number.isFinite(rawExtra.scheduledAtMs)
+      ? rawExtra.scheduledAtMs
+      : undefined;
+
+  return {
+    id,
+    type,
+    prayerKey,
+    offsetMin,
+    muezzinId,
+    lang,
+    ttsText,
+    title: notification.title,
+    body: notification.body,
+    scheduledAtMs,
+  };
+}
+
+export function subscribeNativeScheduledNotifications(handlers: {
+  onReceived?: (event: ScheduledNotificationEvent) => void;
+  onActionPerformed?: (event: ScheduledNotificationEvent) => void;
+}): () => void {
+  if (!Capacitor.isNativePlatform()) {
+    return () => {};
+  }
+
+  let disposed = false;
+  let receivedHandle: PluginListenerHandle | null = null;
+  let actionHandle: PluginListenerHandle | null = null;
+
+  void LocalNotifications.addListener("localNotificationReceived", (notification) => {
+    if (disposed) return;
+    const parsed = parseScheduledNotificationSchema(notification);
+    if (parsed) {
+      handlers.onReceived?.(parsed);
+    }
+  })
+    .then((handle) => {
+      if (disposed) {
+        void handle.remove().catch(() => {});
+      } else {
+        receivedHandle = handle;
+      }
+    })
+    .catch(() => {});
+
+  void LocalNotifications.addListener("localNotificationActionPerformed", (action) => {
+    if (disposed) return;
+    const parsed = parseScheduledNotificationSchema(action?.notification);
+    if (parsed) {
+      handlers.onActionPerformed?.(parsed);
+    }
+  })
+    .then((handle) => {
+      if (disposed) {
+        void handle.remove().catch(() => {});
+      } else {
+        actionHandle = handle;
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    disposed = true;
+    if (receivedHandle) {
+      void receivedHandle.remove().catch(() => {});
+      receivedHandle = null;
+    }
+    if (actionHandle) {
+      void actionHandle.remove().catch(() => {});
+      actionHandle = null;
+    }
+  };
+}
+

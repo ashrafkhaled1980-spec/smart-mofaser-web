@@ -1,11 +1,12 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
+    "android:build:web": "vite build --base=./",
     "start": "node server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

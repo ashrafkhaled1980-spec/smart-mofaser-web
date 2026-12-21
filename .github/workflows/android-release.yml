@@ -36,6 +36,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
+          cache: "npm"
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
@@ -44,12 +45,7 @@ jobs:
           java-version: "21"
 
       - name: Setup Android SDK
-        run: |
-          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
-          echo "PATH=${PATH}:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools" >> "$GITHUB_ENV"
-          echo "SDK dirs:"
-          ls -la "${ANDROID_HOME}" || true
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK platforms & build-tools
         run: |

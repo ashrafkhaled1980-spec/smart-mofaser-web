@@ -1,7 +1,7 @@
 // Clean Web Audio chimes + Real Adhan Audio player + Gemini & Native Mobile TTS playback helper
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { SpeechSynthesis, type VoiceInfo } from "@capgo/capacitor-speech-synthesis";
-import type { PrayerKey } from "../types/islamic";
+import type { AppLanguage, PrayerKey } from "../types/islamic";
 import { postGeminiEndpoint, postTtsAudio, resolveTtsEndpoint } from "./aiClient";
 import { playNativeAdhan, stopNativeAdhan } from "./widgetBridge";
 
@@ -555,12 +555,29 @@ function cleanTextForDeviceTts(raw: string): string {
     .trim();
 }
 
+function splitPreservingPunctuation(text: string, includeArabicQuestion: boolean): string[] {
+  const separator = includeArabicQuestion
+    ? /([.۔،؛:!?؟]+)\s+/
+    : /([.۔،؛:!?]+)\s+/;
+  const tokens = text.split(separator);
+  const parts: string[] = [];
+  for (let i = 0; i < tokens.length; i += 2) {
+    const body = tokens[i] || "";
+    const punct = tokens[i + 1] || "";
+    const combined = (body + punct).trim();
+    if (combined) {
+      parts.push(combined);
+    }
+  }
+  return parts;
+}
+
 function splitSpeechChunks(text: string, maxLen = 145): string[] {
   const cleaned = cleanTextForDeviceTts(text);
   if (!cleaned) return [];
   if (cleaned.length <= maxLen) return [cleaned];
 
-  const parts = cleaned.split(/(?<=[.۔،؛:!?])\s+/);
+  const parts = splitPreservingPunctuation(cleaned, false);
   const chunks: string[] = [];
   let buf = "";
 
@@ -876,7 +893,7 @@ function splitNeuralTtsChunks(text: string, maxLen = 900): string[] {
   if (!cleaned) return [];
   if (cleaned.length <= maxLen) return [cleaned];
 
-  const sentences = cleaned.split(/(?<=[.۔،؛:!?؟])\s+/);
+  const sentences = splitPreservingPunctuation(cleaned, true);
   const chunks: string[] = [];
   let buf = "";
 
@@ -1337,7 +1354,7 @@ export function getReminderPhraseForPrayer(prayerKey: PrayerKey): string {
   return REMINDER_PHRASES[prayerKey] ?? "اقتربت الصلاة";
 }
 
-function speakArabicFallback(text: string): Promise<boolean> {
+function speakFallbackDeviceSpeech(text: string, isEnglish = false): Promise<boolean> {
   return new Promise((resolve) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
       resolve(false);
@@ -1356,10 +1373,10 @@ function speakArabicFallback(text: string): Promise<boolean> {
         try {
           const utterance = new SpeechSynthesisUtterance(cleanTextForDeviceTts(text) || text);
           retainedUtterance = utterance;
-          utterance.lang = "ar-SA";
-          utterance.rate = 0.88;
+          utterance.lang = isEnglish ? "en-US" : "ar-SA";
+          utterance.rate = isEnglish ? 0.94 : 0.88;
           const voices = window.speechSynthesis.getVoices();
-          const { voice, confirmedMale } = pickMaleVoiceForSpeech(voices, false);
+          const { voice, confirmedMale } = pickMaleVoiceForSpeech(voices, isEnglish);
           if (voice) {
             utterance.voice = voice;
           }
@@ -1522,9 +1539,10 @@ async function playAudioCandidatesToCompletion(
   return lastStatus;
 }
 
-async function speakNativeOrWebArabicPhrase(
+async function speakNativeOrWebPhrase(
   ttsPhrase: string,
-  sessionAtStart: number
+  sessionAtStart: number,
+  isEnglish = false
 ): Promise<boolean> {
   if (sessionAtStart !== activeSpeechSessionId) return true;
 
@@ -1536,9 +1554,9 @@ async function speakNativeOrWebArabicPhrase(
         settled = true;
         resolve(ok);
       };
-      const timer = window.setTimeout(() => done(true), 6000);
+      const timer = window.setTimeout(() => done(true), 7000);
       void speakWithCapacitorNativeTts(ttsPhrase, {
-        isEnglish: false,
+        isEnglish,
         onEnded: () => {
           window.clearTimeout(timer);
           done(true);
@@ -1560,15 +1578,14 @@ async function speakNativeOrWebArabicPhrase(
     }
   }
 
-  return speakArabicFallback(ttsPhrase);
+  return speakFallbackDeviceSpeech(ttsPhrase, isEnglish);
 }
 
-async function resolveCachedOrGeminiReminderAudio(
-  prayerKey: PrayerKey,
-  ttsPhrase: string
+async function resolveCachedOrGeminiVoiceAudio(
+  cacheKey: string,
+  ttsPhrase: string,
+  style: string
 ): Promise<{ dataUrl: string } | null> {
-  const cacheKey = `/cached-tts/reminder-${prayerKey}-v3-fenrir`;
-
   if (typeof caches !== "undefined") {
     try {
       const cache = await caches.open(REMINDER_TTS_CACHE_NAME);
@@ -1596,8 +1613,7 @@ async function resolveCachedOrGeminiReminderAudio(
       {
         text: ttsPhrase,
         voiceName: "Fenrir",
-        style:
-          "Deep, slow, calm, reverent khashi mature male Classical Arabic Islamic voice with serene humility",
+        style,
       }
     );
     const timeoutPromise = new Promise<never>((_, reject) =>
@@ -1630,190 +1646,172 @@ async function resolveCachedOrGeminiReminderAudio(
   }
 }
 
-export async function playPrePrayerReminderVoice(
-  prayerKey: PrayerKey,
-  options?: { playChimeFirst?: boolean; onBlocked?: () => void }
+export const SALAWAT_PHRASE_AR = "اللهم صلِّ وسلم وبارك على نبينا محمد";
+const SALAWAT_TTS_TEXT_AR = "اللَّهُمَّ صَلِّ وَسَلِّمْ وَبَارِكْ عَلَى نَبِيِّنَا مُحَمَّدٍ";
+
+export type NotificationTtsType = "pre_reminder" | "salawat" | "custom";
+
+export interface NotificationTtsRequest {
+  type: NotificationTtsType;
+  prayerKey?: PrayerKey;
+  text?: string;
+  lang?: AppLanguage;
+  offsetMin?: number;
+  playChimeFirst?: boolean;
+  preferNativeTtsFirst?: boolean;
+  onBlocked?: () => void;
+}
+
+/**
+ * Standalone notification TTS player used both by manual test buttons inside the UI
+ * and by scheduled/received notification handlers on Android Capacitor & Web.
+ */
+export async function speakScheduledNotificationTts(
+  request: NotificationTtsRequest
 ): Promise<void> {
-  const displayPhrase = getReminderPhraseForPrayer(prayerKey);
-  const ttsPhrase = REMINDER_TTS_PHRASES[prayerKey] ?? displayPhrase;
-  const localAudioRelPath = REMINDER_AUDIO_REL_PATHS[prayerKey];
+  let isEnglish = false;
+  let ttsPhrase = "";
+  let localAudioRelPath: string | null = null;
+  let cacheKey: string | null = null;
+  let geminiStyle =
+    "Deep, slow, calm, reverent khashi mature male Classical Arabic Islamic voice with serene humility";
+  let maxWaitMs = 6500;
+
+  if (request.type === "salawat") {
+    const customText = request.text?.trim();
+    isEnglish = request.lang === "en" && Boolean(customText);
+    ttsPhrase = customText || SALAWAT_TTS_TEXT_AR;
+    localAudioRelPath = !isEnglish ? SALAWAT_AUDIO_REL_PATH : null;
+    cacheKey = !isEnglish ? "/cached-tts/salawat-reminder-v3-fenrir" : null;
+    geminiStyle =
+      "Deep, slow, solemn, reverent khashi mature male Classical Arabic Islamic voice invoking blessings upon the Prophet with heartfelt serenity";
+    maxWaitMs = 8000;
+  } else if (request.type === "pre_reminder") {
+    const prayerKey: PrayerKey = request.prayerKey ?? "fajr";
+    const displayPhrase = getReminderPhraseForPrayer(prayerKey);
+    const customText = request.text?.trim();
+    isEnglish = request.lang === "en" && Boolean(customText);
+    ttsPhrase = customText || REMINDER_TTS_PHRASES[prayerKey] || displayPhrase;
+    localAudioRelPath = !isEnglish ? REMINDER_AUDIO_REL_PATHS[prayerKey] ?? null : null;
+    cacheKey = !isEnglish ? `/cached-tts/reminder-${prayerKey}-v3-fenrir` : null;
+    maxWaitMs = 6000;
+  } else {
+    isEnglish = request.lang === "en";
+    ttsPhrase =
+      request.text?.trim() ||
+      (isEnglish ? "Prayer time reminder" : "تذكير بوقت الصلاة");
+    localAudioRelPath = null;
+    cacheKey = null;
+    geminiStyle = isEnglish
+      ? "Calm dignified male Islamic voice speaking clear English"
+      : geminiStyle;
+  }
 
   // Stop any previous TTS/reminder without waiting, keeping synchronous user-gesture lock intact
   stopActiveTts();
   const sessionAtStart = activeSpeechSessionId;
 
-  if (options?.playChimeFirst === true) {
+  if (request.playChimeFirst === true) {
     playAdhanChime();
   }
 
-  // 1. Primary path: Bundled offline MP3 spoken audio ("اقتربت صلاة ...")
+  // On scheduled notifications in native Capacitor Android (without fresh DOM touch gesture),
+  // prefer Android native TextToSpeech first so OS gesture restrictions never block speech.
+  if (request.preferNativeTtsFirst && isNativeCapacitorApp()) {
+    const spokeNatively = await speakNativeOrWebPhrase(ttsPhrase, sessionAtStart, isEnglish);
+    if (spokeNatively || sessionAtStart !== activeSpeechSessionId) {
+      return;
+    }
+  }
+
+  // 1. Bundled offline MP3 spoken audio ("اقتربت صلاة ..." / "اللهم صل وسلم...")
   const remEl = getReminderAudioElement();
   if (remEl && localAudioRelPath) {
     const mp3Status = await playAudioCandidatesToCompletion(
       remEl,
       getAssetCandidateUrls(localAudioRelPath),
       sessionAtStart,
-      6000
+      maxWaitMs
     );
     if (mp3Status === "ended" || sessionAtStart !== activeSpeechSessionId) {
       return;
     }
     if (mp3Status === "blocked") {
       if (isNativeCapacitorApp()) {
-        const spokeNatively = await speakNativeOrWebArabicPhrase(ttsPhrase, sessionAtStart);
+        const spokeNatively = await speakNativeOrWebPhrase(ttsPhrase, sessionAtStart, isEnglish);
         if (spokeNatively) return;
       }
-      options?.onBlocked?.();
+      request.onBlocked?.();
       return;
     }
   }
 
   // 2. Native Android/iOS TTS with male Arabic voice (offline, no server required)
   if (isNativeCapacitorApp()) {
-    await speakNativeOrWebArabicPhrase(ttsPhrase, sessionAtStart);
+    const spokeNatively = await speakNativeOrWebPhrase(ttsPhrase, sessionAtStart, isEnglish);
+    if (!spokeNatively && sessionAtStart === activeSpeechSessionId) {
+      request.onBlocked?.();
+    }
     return;
   }
 
   // 3. Web fallback: Cached / Gemini TTS or Web Speech Synthesis
-  const ttsResult = await resolveCachedOrGeminiReminderAudio(prayerKey, ttsPhrase);
-  if (ttsResult?.dataUrl && sessionAtStart === activeSpeechSessionId) {
-    const audio = new Audio();
-    activeTtsAudio = audio;
-    const status = await playAudioSourceToCompletion(audio, ttsResult.dataUrl, sessionAtStart, 6000);
-    if (activeTtsAudio === audio) {
-      activeTtsAudio = null;
-    }
-    if (status === "ended" || sessionAtStart !== activeSpeechSessionId) {
-      return;
-    }
-    if (status === "blocked") {
-      options?.onBlocked?.();
-      return;
+  if (cacheKey) {
+    const ttsResult = await resolveCachedOrGeminiVoiceAudio(cacheKey, ttsPhrase, geminiStyle);
+    if (ttsResult?.dataUrl && sessionAtStart === activeSpeechSessionId) {
+      const audio = new Audio();
+      activeTtsAudio = audio;
+      const status = await playAudioSourceToCompletion(
+        audio,
+        ttsResult.dataUrl,
+        sessionAtStart,
+        maxWaitMs
+      );
+      if (activeTtsAudio === audio) {
+        activeTtsAudio = null;
+      }
+      if (status === "ended" || sessionAtStart !== activeSpeechSessionId) {
+        return;
+      }
+      if (status === "blocked") {
+        request.onBlocked?.();
+        return;
+      }
     }
   }
 
   if (sessionAtStart === activeSpeechSessionId) {
-    await speakArabicFallback(ttsPhrase);
+    const webSpoke = await speakFallbackDeviceSpeech(ttsPhrase, isEnglish);
+    if (!webSpoke) {
+      request.onBlocked?.();
+    }
   }
 }
 
-export const SALAWAT_PHRASE_AR = "اللهم صلِّ وسلم وبارك على نبينا محمد";
-const SALAWAT_TTS_TEXT_AR = "اللَّهُمَّ صَلِّ وَسَلِّمْ وَبَارِكْ عَلَى نَبِيِّنَا مُحَمَّدٍ";
+export async function playPrePrayerReminderVoice(
+  prayerKey: PrayerKey,
+  options?: { playChimeFirst?: boolean; preferNativeTtsFirst?: boolean; onBlocked?: () => void }
+): Promise<void> {
+  return speakScheduledNotificationTts({
+    type: "pre_reminder",
+    prayerKey,
+    playChimeFirst: options?.playChimeFirst,
+    preferNativeTtsFirst: options?.preferNativeTtsFirst,
+    onBlocked: options?.onBlocked,
+  });
+}
 
 export async function playSalawatReminderVoice(options?: {
   playChimeFirst?: boolean;
+  preferNativeTtsFirst?: boolean;
   onBlocked?: () => void;
 }): Promise<void> {
-  // Stop any previous TTS/reminder without waiting, keeping synchronous user-gesture lock intact
-  stopActiveTts();
-  const sessionAtStart = activeSpeechSessionId;
-
-  if (options?.playChimeFirst === true) {
-    playAdhanChime();
-  }
-
-  // 1. Primary path: Bundled offline MP3 spoken audio
-  const remEl = getReminderAudioElement();
-  if (remEl) {
-    const mp3Status = await playAudioCandidatesToCompletion(
-      remEl,
-      getAssetCandidateUrls(SALAWAT_AUDIO_REL_PATH),
-      sessionAtStart,
-      8000
-    );
-    if (mp3Status === "ended" || sessionAtStart !== activeSpeechSessionId) {
-      return;
-    }
-    if (mp3Status === "blocked") {
-      if (isNativeCapacitorApp()) {
-        const spokeNatively = await speakNativeOrWebArabicPhrase(SALAWAT_TTS_TEXT_AR, sessionAtStart);
-        if (spokeNatively) return;
-      }
-      options?.onBlocked?.();
-      return;
-    }
-  }
-
-  if (isNativeCapacitorApp()) {
-    await speakNativeOrWebArabicPhrase(SALAWAT_TTS_TEXT_AR, sessionAtStart);
-    return;
-  }
-
-  // 2. Fallback: Cached / Gemini TTS or Web Speech Synthesis
-  const cacheKey = "/cached-tts/salawat-reminder-v3-fenrir";
-  let dataUrl: string | null = null;
-
-  if (typeof caches !== "undefined") {
-    try {
-      const cache = await caches.open(REMINDER_TTS_CACHE_NAME);
-      const hit = await cache.match(cacheKey);
-      if (hit) {
-        const json = (await hit.json()) as { audioBase64?: string; mimeType?: string };
-        if (json.audioBase64) {
-          dataUrl = `data:${json.mimeType || "audio/wav"};base64,${json.audioBase64}`;
-        }
-      }
-    } catch {
-      // ignore cache read failure
-    }
-  }
-
-  if (!dataUrl && !isStandaloneMobileRuntime()) {
-    try {
-      const fetchPromise = postGeminiEndpoint<{ audioBase64?: string; mimeType?: string }>(
-        "/api/gemini/tts",
-        {
-          text: SALAWAT_TTS_TEXT_AR,
-          voiceName: "Fenrir",
-          style:
-            "Deep, slow, solemn, reverent khashi mature male Classical Arabic Islamic voice invoking blessings upon the Prophet with heartfelt serenity",
-        }
-      );
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        window.setTimeout(() => reject(new Error("TTS_TIMEOUT")), 4500)
-      );
-      const data = await Promise.race([fetchPromise, timeoutPromise]);
-      if (data.audioBase64) {
-        const mimeType = data.mimeType || "audio/wav";
-        dataUrl = `data:${mimeType};base64,${data.audioBase64}`;
-        if (typeof caches !== "undefined") {
-          try {
-            const cache = await caches.open(REMINDER_TTS_CACHE_NAME);
-            await cache.put(
-              cacheKey,
-              new Response(JSON.stringify({ audioBase64: data.audioBase64, mimeType }), {
-                headers: { "Content-Type": "application/json" },
-              })
-            );
-          } catch {
-            // ignore cache write failure
-          }
-        }
-      }
-    } catch {
-      dataUrl = null;
-    }
-  }
-
-  if (dataUrl && sessionAtStart === activeSpeechSessionId) {
-    const audio = new Audio();
-    activeTtsAudio = audio;
-    const status = await playAudioSourceToCompletion(audio, dataUrl, sessionAtStart, 8000);
-    if (activeTtsAudio === audio) {
-      activeTtsAudio = null;
-    }
-    if (status === "ended" || sessionAtStart !== activeSpeechSessionId) {
-      return;
-    }
-    if (status === "blocked") {
-      options?.onBlocked?.();
-      return;
-    }
-  }
-
-  if (sessionAtStart === activeSpeechSessionId) {
-    await speakArabicFallback(SALAWAT_TTS_TEXT_AR);
-  }
+  return speakScheduledNotificationTts({
+    type: "salawat",
+    playChimeFirst: options?.playChimeFirst,
+    preferNativeTtsFirst: options?.preferNativeTtsFirst,
+    onBlocked: options?.onBlocked,
+  });
 }
 
 

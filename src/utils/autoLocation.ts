@@ -553,6 +553,20 @@ export async function reverseGeocodeCity(
     return cached;
   }
 
+  // 2b. Fast offline fallback without blocking on dead network fetches
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    const nearestOffline = findNearestKnownCity(lat, lng, lang, 120);
+    if (nearestOffline) {
+      return {
+        city: nearestOffline.city,
+        country: nearestOffline.country,
+        countryCode: nearestOffline.countryCode,
+        label: nearestOffline.label,
+      };
+    }
+    return null;
+  }
+
   // Deduplicate concurrent identical lookups
   const existingInFlight = inFlightReverseLookups.get(fineKey);
   if (existingInFlight) {
@@ -1086,6 +1100,11 @@ export async function detectAutoLocation(
   }
 
   const tzFallback = getDeviceTimezoneFallback(lang);
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return tzFallback
+      ? { ...tzFallback, gpsBlocked: gpsOutcome.blocked, gpsErrorReason: gpsOutcome.errorReason }
+      : null;
+  }
   const langCode = lang === "en" ? "en" : "ar";
 
   // 2. Query reliable IP/Edge geolocation providers in parallel for highest-confidence fallback candidate
