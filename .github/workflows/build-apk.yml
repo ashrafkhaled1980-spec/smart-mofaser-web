@@ -9,7 +9,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -32,7 +31,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           echo "$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$SDK_DIR/build-tools/34.0.0" >> "$GITHUB_PATH"
           if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
       - name: Install dependencies
@@ -45,38 +44,38 @@ jobs:
         run: |
           npm install @capacitor/core @capacitor/cli @capacitor/android --no-save --legacy-peer-deps
           if [ ! -f "capacitor.config.ts" ] && [ ! -f "capacitor.config.json" ]; then
-            npx cap init "Smart Mufaser" "com.almufassir.muadhin" --web-dir=dist
+          npx cap init "Smart Mufaser" "com.almufassir.muadhin" --web-dir=dist
           fi
           if [ ! -d "android" ]; then
-            npx cap add android
+          npx cap add android
           fi
           npx cap sync android
 
       - name: Generate Android icons
         run: |
           if [ -f "assets/icon.png" ] || [ -f "resources/icon.png" ]; then
-            npx @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' || true
+          npx @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' || true
           fi
 
       - name: Ensure Android permissions
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ]; then
-            python3 -c '
+          python3 -c '
           p = "android/app/src/main/AndroidManifest.xml"
           with open(p, "r", encoding="utf-8") as f:
-              content = f.read()
+          content = f.read()
           perms = [
-              "android.permission.INTERNET",
-              "android.permission.ACCESS_FINE_LOCATION",
-              "android.permission.ACCESS_COARSE_LOCATION"
+          "android.permission.INTERNET",
+          "android.permission.ACCESS_FINE_LOCATION",
+          "android.permission.ACCESS_COARSE_LOCATION"
           ]
           for perm in perms:
-              tag = f"<uses-permission android:name=\"{perm}\" />"
-              if perm not in content:
-                  content = content.replace("<application", f"{tag}\n    <application", 1)
+          tag = f"<uses-permission android:name=\"{perm}\" />"
+          if perm not in content:
+          content = content.replace("<application", f"{tag}\n    <application", 1)
           with open(p, "w", encoding="utf-8") as f:
-              f.write(content)
+          f.write(content)
           '
           fi
 
@@ -84,9 +83,9 @@ jobs:
         run: |
           APP_BUILD="android/app/build.gradle"
           if [ -f "$APP_BUILD" ]; then
-            sed -i 's/targetSdkVersion 35/targetSdkVersion 36/g' "$APP_BUILD"
-            sed -i 's/targetSdk 35/targetSdk 36/g' "$APP_BUILD"
-            grep -n "targetSdkVersion" "$APP_BUILD" || true
+          sed -i 's/targetSdkVersion 35/targetSdkVersion 36/g' "$APP_BUILD"
+          sed -i 's/targetSdk 35/targetSdk 36/g' "$APP_BUILD"
+          grep -n "targetSdkVersion" "$APP_BUILD" || true
           fi
 
       - name: Stabilize Gradle SDK and repositories
@@ -94,42 +93,42 @@ jobs:
           node -e '
           const fs = require("fs");
           if (fs.existsSync("android/app/build.gradle")) {
-            let g = fs.readFileSync("android/app/build.gradle", "utf8");
-            g = g.replace(/rootProject\.ext\.minSdkVersion/g, "24");
-            g = g.replace(/rootProject\.ext\.targetSdkVersion/g, "36");
-            g = g.replace(/rootProject\.ext\.compileSdkVersion/g, "36");
-            g = g.replace(/rootProject\.ext\.androidxCoordinatorLayoutVersion/g, "\"1.2.0\"");
-            g = g.replace(/rootProject\.ext\.coreSplashScreenVersion/g, "\"1.0.1\"");
-            if (!/compileSdk\s+\d+/.test(g)) g = g.replace(/android\s*\{/, "android {\n    compileSdk 36");
-            fs.writeFileSync("android/app/build.gradle", g);
+          let g = fs.readFileSync("android/app/build.gradle", "utf8");
+          g = g.replace(/rootProject\.ext\.minSdkVersion/g, "24");
+          g = g.replace(/rootProject\.ext\.targetSdkVersion/g, "36");
+          g = g.replace(/rootProject\.ext\.compileSdkVersion/g, "36");
+          g = g.replace(/rootProject\.ext\.androidxCoordinatorLayoutVersion/g, "\"1.2.0\"");
+          g = g.replace(/rootProject\.ext\.coreSplashScreenVersion/g, "\"1.0.1\"");
+          if (!/compileSdk\s+\d+/.test(g)) g = g.replace(/android\s*\{/, "android {\n    compileSdk 36");
+          fs.writeFileSync("android/app/build.gradle", g);
           }
           if (fs.existsSync("android/settings.gradle")) {
-            let s = fs.readFileSync("android/settings.gradle", "utf8");
-            s = s.replace(/RepositoriesMode\.FAIL_ON_PROJECT_REPOS/g, "RepositoriesMode.PREFER_PROJECT");
-            if (/dependencyResolutionManagement\s*\{/.test(s) && !s.includes("google()")) {
-              s = s.replace(/repositories\s*\{/, "repositories {\n        google()\n        mavenCentral()");
-            }
-            fs.writeFileSync("android/settings.gradle", s);
+          let s = fs.readFileSync("android/settings.gradle", "utf8");
+          s = s.replace(/RepositoriesMode\.FAIL_ON_PROJECT_REPOS/g, "RepositoriesMode.PREFER_PROJECT");
+          if (/dependencyResolutionManagement\s*\{/.test(s) && !s.includes("google()")) {
+          s = s.replace(/repositories\s*\{/, "repositories {\n        google()\n        mavenCentral()");
+          }
+          fs.writeFileSync("android/settings.gradle", s);
           }
           '
       - name: Build Release AAB
-     env:
-       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-     run: |
-       if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-         echo "Missing ANDROID_KEYSTORE_BASE64 secret"
-         exit 1
-       fi
-       KEYSTORE_TMP="$RUNNER_TEMP/release-keystore.jks"
-       printf "%s" "$ANDROID_KEYSTORE_BASE64" | tr -d "
- " | base64 -d > "$KEYSTORE_TMP"
-       export ANDROID_KEYSTORE_PATH="$KEYSTORE_TMP"
-       cd android
-       chmod +x gradlew
-       ./gradlew bundleRelease assembleRelease
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+          echo "Missing ANDROID_KEYSTORE_BASE64 secret"
+          exit 1
+          fi
+          KEYSTORE_TMP="$RUNNER_TEMP/release-keystore.jks"
+          printf "%s" "$ANDROID_KEYSTORE_BASE64" | tr -d "
+          " | base64 -d > "$KEYSTORE_TMP"
+          export ANDROID_KEYSTORE_PATH="$KEYSTORE_TMP"
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease
       - name: Upload Release AAB
         uses: actions/upload-artifact@v4
         with:
