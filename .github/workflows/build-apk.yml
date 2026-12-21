@@ -81,8 +81,8 @@ jobs:
         run: |
           APP_BUILD="android/app/build.gradle"
           if [ -f "$APP_BUILD" ]; then
-          sed -i 's/targetSdkVersion 35/targetSdkVersion 36/g' "$APP_BUILD"
-          sed -i 's/targetSdk 35/targetSdk 36/g' "$APP_BUILD"
+          sed -i 's/targetSdkVersion 35/targetSdkVersion 37/g' "$APP_BUILD"
+          sed -i 's/targetSdk 35/targetSdk 37/g' "$APP_BUILD"
           grep -n "targetSdkVersion" "$APP_BUILD" || true
           fi
 
@@ -93,11 +93,11 @@ jobs:
           if (fs.existsSync("android/app/build.gradle")) {
           let g = fs.readFileSync("android/app/build.gradle", "utf8");
           g = g.replace(/rootProject\.ext\.minSdkVersion/g, "24");
-          g = g.replace(/rootProject\.ext\.targetSdkVersion/g, "36");
-          g = g.replace(/rootProject\.ext\.compileSdkVersion/g, "36");
+          g = g.replace(/rootProject\.ext\.targetSdkVersion/g, "37");
+          g = g.replace(/rootProject\.ext\.compileSdkVersion/g, "37");
           g = g.replace(/rootProject\.ext\.androidxCoordinatorLayoutVersion/g, "\"1.2.0\"");
           g = g.replace(/rootProject\.ext\.coreSplashScreenVersion/g, "\"1.0.1\"");
-          if (!/compileSdk\s+\d+/.test(g)) g = g.replace(/android\s*\{/, "android {\n    compileSdk 36");
+          if (!/compileSdk\s+\d+/.test(g)) g = g.replace(/android\s*\{/, "android {\n    compileSdk 37");
           fs.writeFileSync("android/app/build.gradle", g);
           }
           if (fs.existsSync("android/settings.gradle")) {
