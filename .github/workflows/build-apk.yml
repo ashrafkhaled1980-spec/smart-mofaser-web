@@ -61,24 +61,23 @@ jobs:
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ]; then
-          python3 -c '
-          p = "android/app/src/main/AndroidManifest.xml"
-          with open(p, "r", encoding="utf-8") as f:
-          content = f.read()
+            python3 - <<'EOF'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          content = p.read_text(encoding="utf-8")
           perms = [
-          "android.permission.INTERNET",
-          "android.permission.ACCESS_FINE_LOCATION",
-          "android.permission.ACCESS_COARSE_LOCATION"
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION",
           ]
           for perm in perms:
-          tag = f"<uses-permission android:name=\"{perm}\" />"
-          if perm not in content:
-          content = content.replace("<application", f"{tag}\n    <application", 1)
-          with open(p, "w", encoding="utf-8") as f:
-          f.write(content)
-          '
+              tag = f'<uses-permission android:name="{perm}" />'
+              if perm not in content:
+                  content = content.replace("<application", f"{tag}
+    <application", 1)
+          p.write_text(content, encoding="utf-8")
+          EOF
           fi
-
       - name: Set targetSdkVersion 36
         run: |
           APP_BUILD="android/app/build.gradle"
