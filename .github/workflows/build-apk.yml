@@ -92,7 +92,7 @@ jobs:
           const fs = require("fs");
           if (fs.existsSync("android/app/build.gradle")) {
           let g = fs.readFileSync("android/app/build.gradle", "utf8");
-          g = g.replace(/rootProject\.ext\.minSdkVersion/g, "24");
+          g = g.replace(/rootProject\.ext\.minSdkVersion/g, "26");
           g = g.replace(/rootProject\.ext\.targetSdkVersion/g, "37");
           g = g.replace(/rootProject\.ext\.compileSdkVersion/g, "37");
           g = g.replace(/rootProject\.ext\.androidxCoordinatorLayoutVersion/g, "\"1.2.0\"");
