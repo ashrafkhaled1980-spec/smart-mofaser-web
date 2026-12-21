@@ -73,8 +73,7 @@ jobs:
           for perm in perms:
               tag = f'<uses-permission android:name="{perm}" />'
               if perm not in content:
-                  content = content.replace("<application", f"{tag}
-    <application", 1)
+                  content = content.replace("<application", f"{tag}\n    <application", 1)
           p.write_text(content, encoding="utf-8")
           EOF
           fi
